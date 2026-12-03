@@ -42,7 +42,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 * POST/PUT/DELETE、動的ルート(`{id}`)、リクエストボディ/ヘッダーの扱い
 * 環境変数(API キー)の受け渡し、依存モジュール(go.mod)の扱い
 * ストリーミング応答、WebSocket、長時間接続の可否
-* 本番ビルドと、デプロイ先 **Cloud Run**([ADR-0007](0007-infrastructure-cloud-run-tidb-r2.md))での動作、非対応環境
+* 本番ビルドと、デプロイ先 **Vercel**([ADR-0010](0010-infrastructure-vercel-marketplace-db-r2.md))での動作、非対応環境
 * experimental 機能の安定化方針・破壊的変更
 
 ### Consequences
@@ -54,7 +54,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 
 ### Confirmation
 
-実装着手前に小さな PoC で次を検証する: (1) POST ルート、(2) 環境変数、(3) 本番ビルド、(4) Cloud Run での実行。結果で本 ADR を更新(必要なら supersede)。API 境界は HTTP/JSON 仕様([03-specification.md](../requirements/03-specification.md) §4)として固定し、実装言語に依存させない(TypeScript Route Handlers 等へ退避可能にする)。
+PoC Issue は不要とされたため、初期実装の最初のステップで次を検証する: (1) POST ルート、(2) 環境変数、(3) 本番ビルド、(4) Vercel での実行。結果で本 ADR を更新(必要なら supersede)。API 境界は HTTP/JSON 仕様([03-specification.md](../requirements/03-specification.md) §4)として固定し、実装言語に依存させない(TypeScript Route Handlers 等へ退避可能にする)。
 
 ## Pros and Cons of the Options
 

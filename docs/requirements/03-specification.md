@@ -5,7 +5,7 @@
 
 ## 1. 全体アーキテクチャ(案)
 
-デプロイ先は **Cloud Run**、永続化は **TiDB**(メタデータ・プロフィール・スキル・文字起こし・評価)と **Cloudflare R2**(録音などのオブジェクト。採用する場合)。個人利用前提([ADR-0007](../adr/0007-infrastructure-cloud-run-tidb-r2.md)、[ADR-0009](../adr/0009-personal-use-scope.md))。
+デプロイ先は **Vercel**、永続化は **Neon(Postgres、Vercel Marketplace 経由)**(メタデータ・プロフィール・スキル・文字起こし・評価)と **Cloudflare R2**(録音などのオブジェクト。採用する場合)。個人利用前提([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md)、[ADR-0009](../adr/0009-personal-use-scope.md))。
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
     AW["AudioWorklet<br/>マイク PCM 16kHz / 再生 PCM 24kHz"]
   end
 
-  subgraph CR["Cloud Run"]
+  subgraph VC["Vercel(Vercel Functions)"]
     subgraph Next["Next.js 16.5 (Turbopack)"]
       FE["App Router(画面)"]
       GO["Go Route Handlers (route.go)<br/>セッション作成 / トークン発行 / API"]
@@ -24,14 +24,14 @@ flowchart LR
   GEMINI["Gemini Live API<br/>(WSS / BidiGenerateContent)"]
   GAUTH["Gemini API<br/>auth_tokens(REST)"]
   TEXT["Gemini テキストモデル<br/>(評価生成: gemini-4-neon 案)"]
-  TIDB[("TiDB<br/>プロフィール・スキル・履歴")]
+  VDB[("Neon (Postgres)<br/>プロフィール・スキル・履歴")]
   R2[("Cloudflare R2<br/>録音(採用時のみ)")]
 
   UI -->|HTTPS JSON| GO
   FE --- UI
   GO -->|発行リクエスト 長期 API キー| GAUTH
   GAUTH -.->|短命トークン| GO
-  GO -->|SQL| TIDB
+  GO -->|SQL| VDB
   GO -->|評価生成| TEXT
   GO -.->|署名付き URL| R2
   AW <-->|WSS 音声 / 文字起こし<br/>エフェメラルトークン| GEMINI
@@ -40,7 +40,8 @@ flowchart LR
 
 - 音声ストリームはブラウザ ⇔ Live API の**直接接続**(client-to-server)を推奨案とする。長期 API キーは Go Route Handler のみが保持する([ADR-0005](../adr/0005-live-api-connection-and-auth.md))。
 - ブラウザ直結を採らない場合(server-to-server プロキシ)は、Go Route Handler が WebSocket を中継する必要がある。**Go Route Handlers が WebSocket / 長時間ストリーミングを扱えるかは公式ブログに記載がなく要確認**(§4.3)。
-- **Cloud Run 上での Go Route Handlers の動作は未確認**(要確認): ビルドで Turbopack が生成するネイティブ実行ファイルをコンテナに含められるか、Go のビルド環境が必要か、等。公式ブログには記載がない。
+- **Vercel 上での Go Route Handlers の動作は未確認**(要確認): Next.js 16.5 のブログに Vercel での動作の記載はない。Vercel の Go ランタイム(`/api` 配下、Beta)は別の仕組みで、`route.go` と同一とは確認できていない。
+- **Vercel Functions の最大実行時間**(Hobby 300 秒 / Pro 800 秒、公式 docs の記載。要再確認)。WebSocket は受け付けるが最大実行時間で切断される。ブラウザ直結(ADR-0005 案 A)なら音声は Vercel を通らず影響は小さい。案 B(中継)は推奨しない([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。
 
 ## 2. 画面
 
@@ -64,8 +65,8 @@ sequenceDiagram
   autonumber
   actor U as 本人
   participant B as ブラウザ (assistant-ui)
-  participant G as Go Route Handler (Cloud Run)
-  participant DB as TiDB
+  participant G as Go Route Handler (Vercel)
+  participant DB as Neon (Postgres)
   participant A as Gemini API (auth_tokens)
   participant L as Gemini Live API
   participant T as テキストモデル (評価生成)
@@ -98,7 +99,7 @@ sequenceDiagram
 手順(文章):
 
 1. S-3 でスキルを選び、S-1/S-2 のプロフィールが入力済みであることを確認。
-2. ブラウザ → `POST /api/sessions`(個人利用の前提でも、Cloud Run が公開されると誰でもトークンを発行でき API 料金が本人に課金されるため、最低限のアクセス制御が必要。方式は §9 Q1)(スキル ID、使用するプロフィール範囲)。
+2. ブラウザ → `POST /api/sessions`(個人利用の前提でも、Vercel の公開 URL だと誰でもトークンを発行でき API 料金が本人に課金されるため、最低限のアクセス制御が必要。方式は §9 Q1)(スキル ID、使用するプロフィール範囲)。
 3. Go Route Handler がスキルとプロフィールから**システムインストラクションを組み立て**、Live API の `auth_tokens` でエフェメラルトークンを発行して返す(`uses: 1`、`liveConnectConstraints` でモデルと設定を固定し、システムインストラクションを**サーバー側に留める**ことが公式に可能)。
 4. ブラウザがエフェメラルトークン(`access_token` クエリ)で `BidiGenerateContentConstrained` に WSS 接続し、最初に setup を送る。
 5. マイク音声(PCM 16bit 16kHz)を送信、応答音声(PCM 24kHz)を再生。入出力の文字起こしを有効にし assistant-ui に反映。
@@ -148,7 +149,7 @@ sequenceDiagram
 
 ## 5. データ
 
-> 保存先: 構造化データは **TiDB**、録音などのオブジェクトは **Cloudflare R2**(採用時のみ)。([ADR-0007](../adr/0007-infrastructure-cloud-run-tidb-r2.md))。以下は論理モデル(スキーマは未設計)。個人利用のため `User` エンティティは持たない(単一利用者。複数ユーザー化は対象外)。
+> 保存先: 構造化データは **Neon(Postgres)**、録音などのオブジェクトは **Cloudflare R2**(採用時のみ)。([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。以下は論理モデル(スキーマは未設計)。個人利用のため `User` エンティティは持たない(単一利用者。複数ユーザー化は対象外)。
 
 | エンティティ | 主な項目 |
 |---|---|
@@ -159,7 +160,7 @@ sequenceDiagram
 | Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
 | Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
 
-TiDB は MySQL 互換。文字起こし本文・プロフィールなど個人情報を含む列の暗号化や保存期間は未決定(§9 Q2)。
+DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化や保存期間は未決定(§9 Q2)。
 
 ## 6. スキル機構
 
@@ -206,7 +207,7 @@ TiDB は MySQL 互換。文字起こし本文・プロフィールなど個人�
 | 外部送信 | プロフィール要約と音声が Gemini API(Google)へ送信されることを、初回利用時と設定画面で明示する(個人利用のため同意管理ではなく通知) |
 | 音声の保存 | **既定は保存しない**(ブラウザ直結のためサーバーは音声を受け取らない)。録音保存(F-12)の要否は未決定。採用する場合は、ブラウザ側で録音し、署名付き URL で R2 へ直接アップロードする案(サーバーは音声を経由しない)。保存期間・削除手段を設ける |
 | 文字起こし | 保存は opt-in。保存しない場合はセッション中のメモリのみ。保存する場合もユーザーが個別/一括で削除可能 |
-| プロフィール | TiDB に保存。削除機能を提供 |
+| プロフィール | Neon に保存。削除機能を提供 |
 | ログ | 個人情報・音声・文字起こし本文をアプリログに出さない(NF-9) |
 | 利用者 | 本人のみ(個人利用)。他人のデータは扱わない |
 | Google 側の取扱い | 公式の料金ページ上、Gemini 4 Live は「製品改善への利用(Used to improve our products)」が Free tier では **Yes**、Paid tier では **No** と記載。個人情報を送るため **Paid tier(請求先設定済みプロジェクト)で利用する**ことを推奨。保持期間など詳細な規約は未確認 |
@@ -220,15 +221,15 @@ TiDB は MySQL 互換。文字起こし本文・プロフィールなど個人�
 
 ## 9. 未解決事項
 
-解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Cloud Run、DB は TiDB、オブジェクトは Cloudflare R2。
+解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Neon(Postgres、Vercel Marketplace)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
 
-- Q1. 個人利用でも公開 URL になる以上、アクセス制御は必要か。必要なら方式は(Cloud Run の IAM/IAP、Cloudflare Access、共有シークレット等)。**ユーザーアカウントは作らない**前提での最小構成を決める。
-- Q2. TiDB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。TiDB の利用形態(TiDB Cloud のプラン、接続方法)。
+- Q1. 個人利用でも公開 URL になる以上、アクセス制御は必要か。必要なら方式は(Vercel のデプロイ保護、Cloudflare Access、共有シークレット等)。**ユーザーアカウントは作らない**前提での最小構成を決める。
+- Q2. DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
 - Q3. 評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
-- Q4. Go Route Handlers で、POST・動的ルート・環境変数・ストリーミング/WebSocket・**Cloud Run での本番ビルド/実行**(Go ツールチェーン、コンテナ構成、コールドスタート)は可能か(公式追記/PoC で確認)。
+- Q4. Go Route Handlers で、POST・動的ルート・環境変数・ストリーミング/WebSocket・**Vercel での本番ビルド/実行**(Go のビルド可否、関数の最大実行時間、コールドスタート)は可能か(公式追記/初期実装の最初のステップで確認)。
 - Q5. 接続方式は案A(ブラウザ直結)でよいか。サーバー側録音を将来必要とするか。
 - Q6. スキルの記述形式、ツール呼び出し利用の可否。スキル共有(F-13)は共有機能を作らない方針に合わせて見送りでよいか。
 - Q7. 録音保存(F-12)を提供するか。提供する場合の保存期間・R2 の公開設定(非公開)・署名付き URL の運用。
-- Q8. **Live API 対応モデルの確定**(オーナー指定の `gemini-4-neon` は Live API 非対応と記載。`gemini-4-live` 等への変更でよいか)。日本語品質は PoC で評価。
+- Q8. **Live API 対応モデルの確定**(オーナー指定の `gemini-4-neon` は Live API 非対応と記載。`gemini-4-live` 等への変更でよいか)。日本語品質は初期実装で評価。
 - Q9. プロフィールをセッションに「スナップショット」するか、参照にするか。
 - Q10. Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか。
