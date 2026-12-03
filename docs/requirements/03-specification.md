@@ -5,7 +5,7 @@
 
 ## 1. 全体アーキテクチャ(案)
 
-デプロイ先は **Vercel**、永続化は **Vercel Marketplace の DB**(製品は未確定、Postgres 系の Neon が第一候補。メタデータ・プロフィール・スキル・文字起こし・評価)と **Cloudflare R2**(録音などのオブジェクト。採用する場合)。個人利用前提([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md)、[ADR-0009](../adr/0009-personal-use-scope.md))。
+デプロイ先は **Vercel**、永続化は **Neon(Postgres、Vercel Marketplace 経由)**(メタデータ・プロフィール・スキル・文字起こし・評価)と **Cloudflare R2**(録音などのオブジェクト。採用する場合)。個人利用前提([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md)、[ADR-0009](../adr/0009-personal-use-scope.md))。
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ flowchart LR
   GEMINI["Gemini Live API<br/>(WSS / BidiGenerateContent)"]
   GAUTH["Gemini API<br/>auth_tokens(REST)"]
   TEXT["Gemini テキストモデル<br/>(評価生成: gemini-4-neon 案)"]
-  VDB[("Vercel Marketplace DB<br/>プロフィール・スキル・履歴")]
+  VDB[("Neon (Postgres)<br/>プロフィール・スキル・履歴")]
   R2[("Cloudflare R2<br/>録音(採用時のみ)")]
 
   UI -->|HTTPS JSON| GO
@@ -66,7 +66,7 @@ sequenceDiagram
   actor U as 本人
   participant B as ブラウザ (assistant-ui)
   participant G as Go Route Handler (Vercel)
-  participant DB as Vercel Marketplace DB
+  participant DB as Neon (Postgres)
   participant A as Gemini API (auth_tokens)
   participant L as Gemini Live API
   participant T as テキストモデル (評価生成)
@@ -149,7 +149,7 @@ sequenceDiagram
 
 ## 5. データ
 
-> 保存先: 構造化データは **Vercel Marketplace の DB**(製品未確定)、録音などのオブジェクトは **Cloudflare R2**(採用時のみ)。([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。以下は論理モデル(スキーマは未設計)。個人利用のため `User` エンティティは持たない(単一利用者。複数ユーザー化は対象外)。
+> 保存先: 構造化データは **Neon(Postgres)**、録音などのオブジェクトは **Cloudflare R2**(採用時のみ)。([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。以下は論理モデル(スキーマは未設計)。個人利用のため `User` エンティティは持たない(単一利用者。複数ユーザー化は対象外)。
 
 | エンティティ | 主な項目 |
 |---|---|
@@ -160,7 +160,7 @@ sequenceDiagram
 | Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
 | Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
 
-DB 製品は未確定(Postgres 系が第一候補、ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化や保存期間は未決定(§9 Q2)。
+DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化や保存期間は未決定(§9 Q2)。
 
 ## 6. スキル機構
 
@@ -207,7 +207,7 @@ DB 製品は未確定(Postgres 系が第一候補、ADR-0010)。文字起こし�
 | 外部送信 | プロフィール要約と音声が Gemini API(Google)へ送信されることを、初回利用時と設定画面で明示する(個人利用のため同意管理ではなく通知) |
 | 音声の保存 | **既定は保存しない**(ブラウザ直結のためサーバーは音声を受け取らない)。録音保存(F-12)の要否は未決定。採用する場合は、ブラウザ側で録音し、署名付き URL で R2 へ直接アップロードする案(サーバーは音声を経由しない)。保存期間・削除手段を設ける |
 | 文字起こし | 保存は opt-in。保存しない場合はセッション中のメモリのみ。保存する場合もユーザーが個別/一括で削除可能 |
-| プロフィール | Marketplace の DB に保存。削除機能を提供 |
+| プロフィール | Neon に保存。削除機能を提供 |
 | ログ | 個人情報・音声・文字起こし本文をアプリログに出さない(NF-9) |
 | 利用者 | 本人のみ(個人利用)。他人のデータは扱わない |
 | Google 側の取扱い | 公式の料金ページ上、Gemini 4 Live は「製品改善への利用(Used to improve our products)」が Free tier では **Yes**、Paid tier では **No** と記載。個人情報を送るため **Paid tier(請求先設定済みプロジェクト)で利用する**ことを推奨。保持期間など詳細な規約は未確認 |
@@ -221,10 +221,10 @@ DB 製品は未確定(Postgres 系が第一候補、ADR-0010)。文字起こし�
 
 ## 9. 未解決事項
 
-解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Vercel Marketplace の DB(製品未確定)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
+解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Neon(Postgres、Vercel Marketplace)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
 
 - Q1. 個人利用でも公開 URL になる以上、アクセス制御は必要か。必要なら方式は(Vercel のデプロイ保護、Cloudflare Access、共有シークレット等)。**ユーザーアカウントは作らない**前提での最小構成を決める。
-- Q2. DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。DB 製品の確定(Neon 等)と接続方法・プラン。
+- Q2. DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
 - Q3. 評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
 - Q4. Go Route Handlers で、POST・動的ルート・環境変数・ストリーミング/WebSocket・**Vercel での本番ビルド/実行**(Go のビルド可否、関数の最大実行時間、コールドスタート)は可能か(公式追記/初期実装の最初のステップで確認)。
 - Q5. 接続方式は案A(ブラウザ直結)でよいか。サーバー側録音を将来必要とするか。

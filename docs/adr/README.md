@@ -16,7 +16,7 @@
 | [0007](0007-infrastructure-cloud-run-tidb-r2.md) | インフラは Cloud Run + TiDB + Cloudflare R2 とする | superseded by ADR-0010 | 2026-12-03 |
 | [0008](0008-model-selection.md) | 使用モデル: gemini-4-neon(オーナー指定)の位置づけと Live 用モデル | proposed | 2026-12-03 |
 | [0009](0009-personal-use-scope.md) | 個人利用を前提とし、マルチユーザー・共有・課金プランを対象外とする | accepted | 2026-12-03 |
-| [0010](0010-infrastructure-vercel-marketplace-db-r2.md) | インフラは Vercel + Vercel Marketplace の DB + Cloudflare R2 とする(0007 を置き換え) | accepted | 2026-12-03 |
+| [0010](0010-infrastructure-vercel-marketplace-db-r2.md) | インフラは Vercel + Neon(Vercel Marketplace)+ Cloudflare R2 とする(0007 を置き換え) | accepted | 2026-12-03 |
 
 ステータス: `proposed`(提案中・オーナー未確認)/ `accepted` / `rejected` / `deprecated` / `superseded by ADR-NNNN`。
 0002〜0004、0009、0010 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の「要確認」事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は未解決です。

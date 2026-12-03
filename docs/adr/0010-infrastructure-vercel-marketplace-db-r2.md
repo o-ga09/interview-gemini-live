@@ -6,15 +6,15 @@ consulted:
 informed:
 ---
 
-# インフラは Vercel + Vercel Marketplace の DB + Cloudflare R2 とする
+# インフラは Vercel + Neon(Vercel Marketplace)+ Cloudflare R2 とする
 
 ## Context and Problem Statement
 
-[ADR-0007](0007-infrastructure-cloud-run-tidb-r2.md)(Cloud Run + TiDB + R2)を見直し、ホスティング・構造化データ・オブジェクトの保存先を決め直す。オーナーの決定は「Cloud Run は使わない。Next.js を Vercel にデプロイし、DB は Vercel Marketplace 経由のものを使い、オブジェクトは Cloudflare R2(採用時のみ)。TiDB は使わない」。DB の具体製品は未確定。
+[ADR-0007](0007-infrastructure-cloud-run-tidb-r2.md)(Cloud Run + TiDB + R2)を見直し、ホスティング・構造化データ・オブジェクトの保存先を決め直す。オーナーの決定は「Cloud Run は使わない。Next.js を Vercel にデプロイし、DB は Vercel Marketplace 経由の **Neon(Postgres)** を使い、オブジェクトは Cloudflare R2(採用時のみ)。TiDB は使わない」。DB 製品は後に Neon(Postgres)に決定した。
 
 ## Decision Drivers
 
-* オーナーの決定(Vercel、Vercel Marketplace の DB、R2。Cloud Run と TiDB は不採用)
+* オーナーの決定(Vercel、Vercel Marketplace 経由の Neon、R2。Cloud Run と TiDB は不採用)
 * 個人利用([ADR-0009](0009-personal-use-scope.md))のため、運用コストと運用負荷を小さくしたい
 * Next.js 16.5(Go Route Handlers を含む、[ADR-0002](0002-nextjs-with-go-route-handlers.md))をデプロイできること
 * 個人情報(プロフィール・文字起こし・録音)を扱うため、アクセス制御ができること
@@ -22,12 +22,12 @@ informed:
 
 ## Considered Options
 
-* Vercel + Vercel Marketplace の DB + Cloudflare R2
+* Vercel + Neon(Vercel Marketplace) + Cloudflare R2
 * Cloud Run + TiDB + Cloudflare R2([ADR-0007](0007-infrastructure-cloud-run-tidb-r2.md)。不採用)
 
-DB 製品(Vercel Marketplace のストレージ連携)は下記を候補とする。Marketplace のストレージ連携は全プランで利用でき、Vercel Postgres は終了し既存分は Neon へ移行済みと公式に記載されている([Marketplace storage](https://vercel.com/docs/marketplace-storage))。
+DB 製品(Vercel Marketplace のストレージ連携)は下記を検討し、**Neon に決定**した。Marketplace のストレージ連携は全プランで利用でき、Vercel Postgres は終了し既存分は Neon へ移行済みと公式に記載されている([Marketplace storage](https://vercel.com/docs/marketplace-storage))。
 
-* Neon(Postgres)
+* Neon(Postgres)【採用】
 * Supabase(Postgres)
 * Prisma Postgres
 * AWS Aurora Postgres
@@ -35,15 +35,15 @@ DB 製品(Vercel Marketplace のストレージ連携)は下記を候補とす�
 
 ## Decision Outcome
 
-Chosen option: "Vercel + Vercel Marketplace の DB + Cloudflare R2", because オーナーの決定のため。役割分担は次のとおり。
+Chosen option: "Vercel + Vercel Marketplace の DB(Neon)+ Cloudflare R2", because オーナーの決定のため。役割分担は次のとおり。
 
 | 要素 | 役割 |
 |---|---|
 | Vercel | Next.js(Go Route Handlers を含む)のビルド・実行(Vercel Functions) |
-| Vercel Marketplace の DB | プロフィール、スキル、セッション履歴、文字起こし、評価 |
+| Neon(Postgres、Vercel Marketplace 経由)| プロフィール、スキル、セッション履歴、文字起こし、評価 |
 | Cloudflare R2 | 録音などのオブジェクト(録音保存を採用する場合のみ) |
 
-**DB 製品の推奨(未確定)**: Postgres 系の **Neon** を第一候補とする。理由は、Vercel Postgres の移行先として Vercel が案内している点と、サーバーレス関数からの接続が前提の製品である点(接続方式の詳細は要確認)。ただし最終決定はオーナー。論理モデル([03-specification.md §5](../requirements/03-specification.md))は RDB 前提なので、Postgres 系ならどれでも大きくは変わらない見込み。
+**DB 製品は Neon(Postgres)に決定**(オーナー決定)。理由は、Vercel Postgres の移行先として Vercel が案内している点と、サーバーレス関数からの利用が前提の製品である点。論理モデル([03-specification.md §5](../requirements/03-specification.md))は RDB 前提で、Postgres で実装する。スキーマ・マイグレーション方針と Go からの接続(pgx 等、接続プーリング)は [Issue #6](https://github.com/o-ga09/interview-gemini-live/issues/6) で扱う。
 
 全体図は [03-specification.md §1](../requirements/03-specification.md) の mermaid 図。
 
@@ -57,7 +57,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB + Cloudflare R2", because オ
 
 * **Go Route Handlers(experimental)が Vercel 上で動作するか**: Next.js 16.5 のブログには Go Route Handlers の記載はあるが、Vercel でのビルド・実行の可否は未確認。Vercel の Go ランタイム(`/api` 配下の `.go` ファイルや `main.go` の HTTP サーバー、Beta)は別の仕組みであり、`route.go` と同一とは確認できていない([Go runtime](https://vercel.com/docs/functions/runtimes/go))。非対応だった場合は、TypeScript Route Handlers への退避(ADR-0002 の方針)か、Vercel の Go ランタイムによる `/api` 実装を検討する。
 * Vercel Functions の最大実行時間・メモリ・リージョンの現行値と、料金プラン(Hobby か Pro か)。
-* DB 製品の確定、接続方法(プーリング・TLS)、ローカル開発環境、無料枠と料金。
+* Neon の接続方法(Go ドライバ pgx 等、接続プーリング・TLS)、ローカル開発環境、スキーマ・マイグレーション方針、無料枠と料金(Issue #6)。
 * R2 のアクセス方式(署名付き URL、バケットは非公開)。録音を採用する場合のみ。
 * 公開 URL のアクセス制御の方式(Vercel のデプロイ保護、共有シークレット、Cloudflare Access 等)。ADR-0009。
 
@@ -68,7 +68,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB + Cloudflare R2", because オ
 * Good, because 構成要素が Vercel(+ DB 提供元)と R2 に減り、Cloud Run 案より管理対象が少ない
 * Bad, because 「Go Route Handlers が Vercel で動くか」が未確認で、動かなければ実装方針が変わる
 * Bad, because 関数の最大実行時間があるため、長時間処理(評価生成など)は時間内に収める設計が必要
-* Bad, because DB 製品が未確定のうちはスキーマ・接続設計が仮置きになる
+* Bad, because スキーマ・接続方式(プーリング等)が未設計(Issue #6 で扱う)
 
 ### Confirmation
 
@@ -76,7 +76,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB + Cloudflare R2", because オ
 
 ## Pros and Cons of the Options
 
-### Vercel + Vercel Marketplace の DB + Cloudflare R2
+### Vercel + Neon(Vercel Marketplace)+ Cloudflare R2
 
 * Good, because オーナーの決定、Next.js との親和性、管理対象が少ない
 * Bad, because Go Route Handlers の Vercel 動作が未確認、関数の最大実行時間の制約

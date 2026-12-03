@@ -39,7 +39,7 @@
 | NF-9 | 可観測性 | 個人情報を含まない形でエラー・遅延のログ/メトリクスを取得 | Should |
 | NF-10 | 実験的機能への備え | Go Route Handlers が experimental である点を踏まえ、API 境界を HTTP 仕様で固定し、失敗時に別ランタイムへ退避できる設計にする([ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md)) | Must |
 | NF-11 | i18n | UI・面接ともに**日本語のみ**(決定)。多言語対応はしない | Must |
-| NF-12 | 運用 | Vercel(デプロイ)・Vercel Marketplace の DB(永続化。製品は未確定)・Cloudflare R2(オブジェクト)で運用する([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。個人利用のため高可用性・スケール要件は置かず、関数の起動遅延(コールドスタート)と最大実行時間の許容は要確認 | Must |
+| NF-12 | 運用 | Vercel(デプロイ)・Neon(Postgres、永続化)・Cloudflare R2(オブジェクト)で運用する([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。個人利用のため高可用性・スケール要件は置かず、関数の起動遅延(コールドスタート)と最大実行時間の許容は要確認 | Must |
 | NF-13 | アクセス制御 | アカウント機能は持たない。公開 URL の濫用(トークン発行による課金)を防ぐ最小限のアクセス制御(方式は未決定) | Must |
 
 ## 3. 制約
@@ -52,7 +52,7 @@
 ## 4. 決定済み(オーナー回答の反映)
 
 - 対象は本人(転職面接が主)/日本語のみ/音声対話必須(F-14 は Won't)/個人利用/評価は本人のみ(共有機能なし)/API 料金は本人負担。
-- 基盤は Vercel + Vercel Marketplace の DB(製品は未確定)+ Cloudflare R2(ADR-0010)。
+- 基盤は Vercel + Neon(Postgres、Vercel Marketplace)+ Cloudflare R2(ADR-0010)。
 
 ## 5. 未解決事項
 
