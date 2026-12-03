@@ -1,0 +1,80 @@
+---
+status: "proposed"
+date: 2026-12-03
+decision-makers: o-ga09
+consulted:
+informed:
+---
+
+# Live API への接続はブラウザ直結 + エフェメラルトークンを推奨する
+
+## Context and Problem Statement
+
+Gemini Live API は WebSocket 接続である。ブラウザ・サーバーのどちらが接続し、どのように認証するか。長期 API キーをブラウザに渡さずに低遅延を保ちたい。
+
+## Decision Drivers
+
+* 長期 API キーをクライアントに露出させない
+* 音声の低遅延
+* システムインストラクション(スキル・プロフィール由来)をクライアントに渡したくない
+* サーバー側での録音・ログ取得の要否
+* Go Route Handlers で WebSocket/長時間接続が扱えるかが未確認([ADR-0002](0002-nextjs-with-go-route-handlers.md))
+
+## Considered Options
+
+* A. ブラウザ直結(client-to-server)+ エフェメラルトークン
+* B. サーバープロキシ(server-to-server、ブラウザ⇔Go⇔Live API)
+* C. 標準 API キーをブラウザに渡して直結
+
+## Decision Outcome
+
+Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because 公式が本番のクライアント直結で推奨しており、低遅延かつサーバーでの音声中継が不要で、`liveConnectConstraints` でモデルと設定(システムインストラクション含む)をサーバー側で固定できるため。**状態は proposed**(オーナー未確認、サーバー側録音の要否と PoC 結果で確定)。
+
+### 公式ドキュメントで確認できた事実
+
+出典: <https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens>、<https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket>
+
+* エフェメラルトークンは Live API 専用の短命トークン。バックエンドが `POST https://generativelanguage.googleapis.com/v1beta/auth_tokens`(`x-goog-api-key`)で発行し、クライアントへ渡す。
+* 既定: 新規セッション開始は発行後 1 分以内(`newSessionExpireTime`)、メッセージ送信は 30 分(`expireTime`)。`uses: 1` で単一セッション用にできる。
+* トークンを設定に固定(`liveConnectConstraints` / `bidiGenerateContentSetup`)でき、システムインストラクションをサーバー側に留めやすい。一部フィールドのみ固定することも可能。
+* クライアントは v1beta の `…BidiGenerateContentConstrained?access_token={token}` に接続する。
+* `expireTime` 内でも接続は約 10 分ごとに切れるため、`sessionResumption` で再接続する(同じトークンで可。ただし `uses: 1` でも再開は可能と記載)。
+* 抽出されうる点は標準 API キーと同じだが、短命・制限可能なためリスクが小さい。
+
+### 要確認
+
+* Go から発行する方法: 公式 Go SDK に `auth_tokens` 相当があるか、REST を直接呼ぶか(docs には Python / JavaScript / REST の例のみ確認)。REST 直接呼びなら実装は容易。
+* B 案を取る場合の Go Route Handlers の WebSocket 対応。
+* トークンの再発行(再接続が 30 分を超えるケース)の設計。
+
+### Consequences
+
+* Good, because 低遅延、サーバー帯域・実装が小さい、システムインストラクションを非公開にできる
+* Good, because 長期 API キーはサーバーのみで保持
+* Bad, because 音声がサーバーを通らず、サーバー側録音ができない(録音はクライアント側で行う必要がある)
+* Bad, because トークンがブラウザで見えるため、濫用対策(発行のレート制限・ユーザー認証・`uses: 1`)が必要
+
+### Confirmation
+
+PoC で、(1) Go からのトークン発行、(2) ブラウザ接続、(3) 10 分超の再接続、(4) 固定した設定を変更できないこと、を確認する。
+
+## Pros and Cons of the Options
+
+### A. ブラウザ直結 + エフェメラルトークン
+
+* Good, because 公式推奨、低遅延
+* Bad, because サーバー側録音ができない
+
+### B. サーバープロキシ
+
+* Good, because キー・プロンプト・音声をサーバーで管理できる
+* Bad, because 遅延・帯域・実装コスト。Go Route Handlers での WebSocket 対応が未確認
+
+### C. 標準 API キーを渡す
+
+* Good, because 最も簡単
+* Bad, because 長期キー漏洩のリスク。公式が本番では非推奨。**不採用**
+
+## More Information
+
+* 認証が必要なユーザー識別の方式は未決定([03-specification.md](../requirements/03-specification.md) §9 Q1)。トークン発行の濫用対策に影響する。
