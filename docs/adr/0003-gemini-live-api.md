@@ -40,14 +40,14 @@ Chosen option: "Gemini Live API", because オーナー指定であり、公式�
 
 ### 要確認
 
-* **採用モデル**: 公式の比較表には複数のモデル(Gemini 4 Live、3.8 Live、3.1 Flash Live Preview、2.5 Flash Live Preview 等)が並び、更新が早い。GA/Preview の別、日本語品質、料金を確認して固定する。
-* **料金・無料枠・データ利用条件**(学習利用の有無、保持期間)。
+* **採用モデル**: オーナーは `gemini-4-neon` を指定したが、公式ドキュメントでは同モデルは出力がテキストのみで **Live API 非対応**と記載されている(2026-12-03 確認)。Live 用モデルの選定と Neon の位置づけは [ADR-0008](0008-model-selection.md)(proposed)で扱う。GA/Preview の別、日本語品質は PoC で確認する。
+* **料金・データ利用条件**: 料金ページ上、Gemini 4 Live は音声入力 $3.00 / 出力 $12.00 per 1M tokens(または $0.005 / $0.018 per 分)。「製品改善への利用」は Free tier が Yes、Paid tier が No。保持期間など詳細規約は未確認。API 料金は本人負担([ADR-0009](0009-personal-use-scope.md))。
 * 日本語での面接対話の実用品質(PoC で評価)。
 
 ### Consequences
 
 * Good, because 音声対話の主要機能が揃い、実装量を抑えられる
-* Bad, because 外部サービスに依存し、音声・プロフィールが Google に送信される(同意取得が必要。[03-specification.md](../requirements/03-specification.md) §7)
+* Bad, because 外部サービスに依存し、音声・プロフィールが Google に送信される(通知が必要。[03-specification.md](../requirements/03-specification.md) §7)
 * Bad, because モデル・仕様の変化が早く、追従コストがある
 
 ### Confirmation

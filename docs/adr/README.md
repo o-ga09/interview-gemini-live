@@ -13,9 +13,12 @@
 | [0004](0004-assistant-ui-for-chat-ui.md) | チャット UI に assistant-ui を使用する(スタイルは Tailwind) | accepted | 2026-12-03 |
 | [0005](0005-live-api-connection-and-auth.md) | Live API への接続はブラウザ直結 + エフェメラルトークンを推奨する | proposed | 2026-12-03 |
 | [0006](0006-design-system-tavinikkiy-color-override.md) | デザインは TaviNikkiy Design System をベースに、カラースキーマのみ変更する | proposed | 2026-12-03 |
+| [0007](0007-infrastructure-cloud-run-tidb-r2.md) | インフラは Cloud Run + TiDB + Cloudflare R2 とする | accepted | 2026-12-03 |
+| [0008](0008-model-selection.md) | 使用モデル: gemini-4-neon(オーナー指定)の位置づけと Live 用モデル | proposed | 2026-12-03 |
+| [0009](0009-personal-use-scope.md) | 個人利用を前提とし、マルチユーザー・共有・課金プランを対象外とする | accepted | 2026-12-03 |
 
 ステータス: `proposed`(提案中・オーナー未確認)/ `accepted` / `rejected` / `deprecated` / `superseded by ADR-NNNN`。
-0002〜0004 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の「要確認」事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は未解決です。
+0002〜0004、0007、0009 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の「要確認」事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は未解決です。
 
 ## 追加手順
 

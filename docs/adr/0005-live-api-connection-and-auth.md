@@ -44,14 +44,15 @@ Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because
 ### 要確認
 
 * Go から発行する方法: 公式 Go SDK に `auth_tokens` 相当があるか、REST を直接呼ぶか(docs には Python / JavaScript / REST の例のみ確認)。REST 直接呼びなら実装は容易。
-* B 案を取る場合の Go Route Handlers の WebSocket 対応。
+* B 案を取る場合の Go Route Handlers の WebSocket 対応、および Cloud Run の WebSocket・長時間接続の上限。
+* 個人利用([ADR-0009](0009-personal-use-scope.md))でも、公開 URL のトークン発行エンドポイントは課金に直結するため、最小限のアクセス制御(Cloud Run IAM/IAP、Cloudflare Access、共有シークレット等)が必要。方式は未決定。
 * トークンの再発行(再接続が 30 分を超えるケース)の設計。
 
 ### Consequences
 
 * Good, because 低遅延、サーバー帯域・実装が小さい、システムインストラクションを非公開にできる
 * Good, because 長期 API キーはサーバーのみで保持
-* Bad, because 音声がサーバーを通らず、サーバー側録音ができない(録音はクライアント側で行う必要がある)
+* Bad, because 音声がサーバーを通らず、サーバー側録音ができない(録音を採用する場合はクライアント側で録音し、署名付き URL で Cloudflare R2 へ直接アップロードする案)
 * Bad, because トークンがブラウザで見えるため、濫用対策(発行のレート制限・ユーザー認証・`uses: 1`)が必要
 
 ### Confirmation
@@ -77,4 +78,4 @@ PoC で、(1) Go からのトークン発行、(2) ブラウザ接続、(3) 10 �
 
 ## More Information
 
-* 認証が必要なユーザー識別の方式は未決定([03-specification.md](../requirements/03-specification.md) §9 Q1)。トークン発行の濫用対策に影響する。
+* 個人利用のためユーザー認証は設けない。トークン発行の濫用対策としてのアクセス制御は未決定([03-specification.md](../requirements/03-specification.md) §9 Q1)。

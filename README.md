@@ -1,6 +1,6 @@
 # interview-gemini-live
 
-Gemini Live API を使った、AI 相手の**面接練習アプリ**。
+Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自身が使う個人用(主に転職面接、日本語のみ)。
 
 > ステータス: **ドキュメント策定フェーズ**(コードは未着手)。docs の内容はレビュー前の初版で、未確定事項は各文書の「未解決事項」に質問形で残しています。
 
@@ -16,8 +16,10 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。
 | フレームワーク | Next.js 16.5 | Go Route Handlers は**実験的機能**([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md)) |
 | Route Handler | Go(`route.go`) | Go 1.24 以上、Turbopack 前提 |
 | リアルタイム音声 | Gemini Live API | [ADR-0003](docs/adr/0003-gemini-live-api.md)、接続・認証方式は [ADR-0005](docs/adr/0005-live-api-connection-and-auth.md)(proposed) |
-| チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md)(proposed) |
+| チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
 | スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
+| インフラ | Cloud Run + TiDB + Cloudflare R2 | [ADR-0007](docs/adr/0007-infrastructure-cloud-run-tidb-r2.md)。全体図は [仕様 §1](docs/requirements/03-specification.md) |
+| モデル | Live 対応モデル(要確認)+ gemini-4-neon(評価生成案) | `gemini-4-neon` は Live API 非対応と公式に記載。[ADR-0008](docs/adr/0008-model-selection.md)(proposed) |
 
 ## ドキュメント
 
