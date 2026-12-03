@@ -40,9 +40,9 @@ Chosen option: "Gemini Live API", because オーナー指定であり、公式�
 
 ### 要確認
 
-* **採用モデル**: オーナーは `gemini-4-neon` を指定したが、公式ドキュメントでは同モデルは出力がテキストのみで **Live API 非対応**と記載されている(2026-12-03 確認)。Live 用モデルの選定と Neon の位置づけは [ADR-0008](0008-model-selection.md)(proposed)で扱う。GA/Preview の別、日本語品質は PoC で確認する。
+* **採用モデル**: オーナーは `gemini-4-neon` を指定したが、公式ドキュメントでは同モデルは出力がテキストのみで **Live API 非対応**と記載されている(2026-12-03 確認)。Live 用モデルの選定と Neon の位置づけは [ADR-0008](0008-model-selection.md)(proposed)で扱う。GA/Preview の別、日本語品質は初期実装で確認する。
 * **料金・データ利用条件**: 料金ページ上、Gemini 4 Live は音声入力 $3.00 / 出力 $12.00 per 1M tokens(または $0.005 / $0.018 per 分)。「製品改善への利用」は Free tier が Yes、Paid tier が No。保持期間など詳細規約は未確認。API 料金は本人負担([ADR-0009](0009-personal-use-scope.md))。
-* 日本語での面接対話の実用品質(PoC で評価)。
+* 日本語での面接対話の実用品質(初期実装で評価)。
 
 ### Consequences
 
@@ -52,7 +52,7 @@ Chosen option: "Gemini Live API", because オーナー指定であり、公式�
 
 ### Confirmation
 
-PoC で、日本語での面接シナリオ、割り込み、10 分超の継続(セッション再開)を確認する。
+初期実装の中で、日本語での面接シナリオ、割り込み、10 分超の継続(セッション再開)を確認する。
 
 ## Pros and Cons of the Options
 

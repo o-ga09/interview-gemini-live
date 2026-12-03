@@ -18,7 +18,7 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 | リアルタイム音声 | Gemini Live API | [ADR-0003](docs/adr/0003-gemini-live-api.md)、接続・認証方式は [ADR-0005](docs/adr/0005-live-api-connection-and-auth.md)(proposed) |
 | チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
 | スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
-| インフラ | Cloud Run + TiDB + Cloudflare R2 | [ADR-0007](docs/adr/0007-infrastructure-cloud-run-tidb-r2.md)。全体図は [仕様 §1](docs/requirements/03-specification.md) |
+| インフラ | Vercel + Vercel Marketplace の DB(製品は未確定)+ Cloudflare R2 | [ADR-0010](docs/adr/0010-infrastructure-vercel-marketplace-db-r2.md)(ADR-0007 を置き換え)。全体図は [仕様 §1](docs/requirements/03-specification.md) |
 | モデル | Live 対応モデル(要確認)+ gemini-4-neon(評価生成案) | `gemini-4-neon` は Live API 非対応と公式に記載。[ADR-0008](docs/adr/0008-model-selection.md)(proposed) |
 
 ## ドキュメント

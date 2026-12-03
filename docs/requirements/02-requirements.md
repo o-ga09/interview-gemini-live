@@ -39,7 +39,7 @@
 | NF-9 | 可観測性 | 個人情報を含まない形でエラー・遅延のログ/メトリクスを取得 | Should |
 | NF-10 | 実験的機能への備え | Go Route Handlers が experimental である点を踏まえ、API 境界を HTTP 仕様で固定し、失敗時に別ランタイムへ退避できる設計にする([ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md)) | Must |
 | NF-11 | i18n | UI・面接ともに**日本語のみ**(決定)。多言語対応はしない | Must |
-| NF-12 | 運用 | Cloud Run(デプロイ)・TiDB(永続化)・Cloudflare R2(オブジェクト)で運用する([ADR-0007](../adr/0007-infrastructure-cloud-run-tidb-r2.md))。個人利用のため高可用性・スケール要件は置かず、ゼロ台までスケールダウンしてコストを抑える(コールドスタートの許容は要確認) | Must |
+| NF-12 | 運用 | Vercel(デプロイ)・Vercel Marketplace の DB(永続化。製品は未確定)・Cloudflare R2(オブジェクト)で運用する([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。個人利用のため高可用性・スケール要件は置かず、関数の起動遅延(コールドスタート)と最大実行時間の許容は要確認 | Must |
 | NF-13 | アクセス制御 | アカウント機能は持たない。公開 URL の濫用(トークン発行による課金)を防ぐ最小限のアクセス制御(方式は未決定) | Must |
 
 ## 3. 制約
@@ -52,7 +52,7 @@
 ## 4. 決定済み(オーナー回答の反映)
 
 - 対象は本人(転職面接が主)/日本語のみ/音声対話必須(F-14 は Won't)/個人利用/評価は本人のみ(共有機能なし)/API 料金は本人負担。
-- 基盤は Cloud Run + TiDB + Cloudflare R2。
+- 基盤は Vercel + Vercel Marketplace の DB(製品は未確定)+ Cloudflare R2(ADR-0010)。
 
 ## 5. 未解決事項
 
@@ -60,6 +60,6 @@
 - Q2. F-9 の評価は Live API の同一セッション内か、終了後に別のテキストモデル(`gemini-4-neon` 案)か(仕様 §3・ADR-0008)。
 - Q3. F-12 録音保存の要否。保存しない場合は「文字起こしのみ」で十分か。
 - Q4. NF-8 の 1 セッション最大時間と月間コスト上限・アラートの値。
-- Q5. NF-12 のコールドスタート許容(最小インスタンス 0 か 1 か)。Go Route Handlers の Cloud Run 動作は未確認。
+- Q5. NF-12 の関数起動遅延(コールドスタート)の許容と、Vercel Functions の最大実行時間内に収まるか。Go Route Handlers の Vercel 動作は未確認。
 - Q6. NF-13 のアクセス制御方式。
 - Q7. 優先度(Must/Should/Could)はこの案でよいか。

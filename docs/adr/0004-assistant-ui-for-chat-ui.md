@@ -40,7 +40,7 @@ assistant-ui は音声ストリーミング(Live API の WebSocket)を直接扱�
 
 ### Confirmation
 
-PoC で、Live API の文字起こしを逐次表示でき、デザイントークンで配色を上書きできることを確認する。
+初期実装の中で、Live API の文字起こしを逐次表示でき、デザイントークンで配色を上書きできることを確認する。
 
 ## Pros and Cons of the Options
 

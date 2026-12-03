@@ -28,7 +28,7 @@ Gemini Live API は WebSocket 接続である。ブラウザ・サーバーの�
 
 ## Decision Outcome
 
-Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because 公式が本番のクライアント直結で推奨しており、低遅延かつサーバーでの音声中継が不要で、`liveConnectConstraints` でモデルと設定(システムインストラクション含む)をサーバー側で固定できるため。**状態は proposed**(オーナー未確認、サーバー側録音の要否と PoC 結果で確定)。
+Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because 公式が本番のクライアント直結で推奨しており、低遅延かつサーバーでの音声中継が不要で、`liveConnectConstraints` でモデルと設定(システムインストラクション含む)をサーバー側で固定できるため。**状態は proposed**(オーナー未確認、サーバー側録音の要否と 初期実装での検証結果で確定)。
 
 ### 公式ドキュメントで確認できた事実
 
@@ -44,8 +44,8 @@ Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because
 ### 要確認
 
 * Go から発行する方法: 公式 Go SDK に `auth_tokens` 相当があるか、REST を直接呼ぶか(docs には Python / JavaScript / REST の例のみ確認)。REST 直接呼びなら実装は容易。
-* B 案を取る場合の Go Route Handlers の WebSocket 対応、および Cloud Run の WebSocket・長時間接続の上限。
-* 個人利用([ADR-0009](0009-personal-use-scope.md))でも、公開 URL のトークン発行エンドポイントは課金に直結するため、最小限のアクセス制御(Cloud Run IAM/IAP、Cloudflare Access、共有シークレット等)が必要。方式は未決定。
+* B 案を取る場合の Go Route Handlers の WebSocket 対応、および Vercel Functions の最大実行時間(WebSocket 接続は最大実行時間で閉じられる。[ADR-0010](0010-infrastructure-vercel-marketplace-db-r2.md))。Vercel ではブラウザ直結(案 A)が相性が良い。
+* 個人利用([ADR-0009](0009-personal-use-scope.md))でも、公開 URL のトークン発行エンドポイントは課金に直結するため、最小限のアクセス制御(Vercel のデプロイ保護、Cloudflare Access、共有シークレット等)が必要。方式は未決定。
 * トークンの再発行(再接続が 30 分を超えるケース)の設計。
 
 ### Consequences
@@ -57,7 +57,7 @@ Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because
 
 ### Confirmation
 
-PoC で、(1) Go からのトークン発行、(2) ブラウザ接続、(3) 10 分超の再接続、(4) 固定した設定を変更できないこと、を確認する。
+初期実装の中で、(1) Go からのトークン発行、(2) ブラウザ接続、(3) 10 分超の再接続、(4) 固定した設定を変更できないこと、を確認する。
 
 ## Pros and Cons of the Options
 
