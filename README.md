@@ -1,3 +1,47 @@
 # interview-gemini-live
 
-Gemini Live API を使った面接練習アプリ。
+Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自身が使う個人用(主に転職面接、日本語のみ)。
+
+> ステータス: **ドキュメント策定フェーズ**(コードは未着手)。docs の内容はレビュー前の初版で、未確定事項は各文書の「未解決事項」に質問形で残しています。
+
+## 何を解決するか
+
+面接を練習したいが、一人では練習できない、またはやり方が分からない。
+本アプリは、AI 面接官と**音声でリアルタイムに**対話し、**自分の経歴・志望先を踏まえた**練習ができ、**面接官のタイプ・質問観点・評価基準を「スキル」として差し替え**られることを目指す。
+
+## 技術構成(案)
+
+| 領域 | 採用(案) | 備考 |
+|---|---|---|
+| フレームワーク | Next.js 16.5 | Go Route Handlers は**実験的機能**([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md)) |
+| Route Handler | Go(`route.go`) | Go 1.24 以上、Turbopack 前提 |
+| リアルタイム音声 | Gemini Live API | [ADR-0003](docs/adr/0003-gemini-live-api.md)、接続・認証方式は [ADR-0005](docs/adr/0005-live-api-connection-and-auth.md)(proposed) |
+| チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
+| スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
+| インフラ | Cloud Run + TiDB + Cloudflare R2 | [ADR-0007](docs/adr/0007-infrastructure-cloud-run-tidb-r2.md)。全体図は [仕様 §1](docs/requirements/03-specification.md) |
+| モデル | Live 対応モデル(要確認)+ gemini-4-neon(評価生成案) | `gemini-4-neon` は Live API 非対応と公式に記載。[ADR-0008](docs/adr/0008-model-selection.md)(proposed) |
+
+## ドキュメント
+
+| 文書 | 内容 |
+|---|---|
+| [docs/requirements/01-problem-and-needs.md](docs/requirements/01-problem-and-needs.md) | 課題・ペルソナ・要求 |
+| [docs/requirements/02-requirements.md](docs/requirements/02-requirements.md) | 機能要件・非機能要件・優先度 |
+| [docs/requirements/03-specification.md](docs/requirements/03-specification.md) | 画面・セッションの流れ・データ・API 境界・スキル機構・プライバシー・音声保存方針 |
+| [docs/design/README.md](docs/design/README.md) | デザイン方針(TaviNikkiy Design System をベースに配色のみ変更) |
+| [docs/design/color-tokens.md](docs/design/color-tokens.md) | 新カラートークン(light / dark)とコントラスト |
+| [docs/adr/README.md](docs/adr/README.md) | ADR 一覧と追加手順(MADR 4.0) |
+
+## 文書の読み方
+
+1. 要求(なぜ作るか)→ 2. 要件(何を満たすか、優先度)→ 3. 仕様(どう振る舞うか)の順に具体化されます。
+2. 技術選定の理由は ADR に分離しています。ステータスが `proposed` のものはオーナー未確認です。
+3. 推測で埋めずに「**要確認**」「**未解決事項**」として残している箇所があります。決定したら該当文書と ADR を更新してください。
+
+## 出典・前提とした外部情報(2026-12-03 時点で確認)
+
+- Next.js 16.5 リリースブログ: <https://nextjs.org/blog/next-16-5>
+- Gemini Live API 概要・WebSocket・エフェメラルトークン・セッション管理: <https://ai.google.dev/gemini-api/docs/live-api>
+- 製品としての Gemini Live(API ではなく製品概要): <https://gemini.google/overview/gemini-live/>
+
+外部仕様(特にモデル名・制限・料金)は変わりやすいため、実装前に再確認すること。

@@ -1,0 +1,79 @@
+---
+status: "accepted"
+date: 2026-12-03
+decision-makers: o-ga09
+consulted:
+informed:
+---
+
+# Next.js 16.5 を採用し、Route Handler は Go で実装する
+
+## Context and Problem Statement
+
+面接練習アプリの Web フロントエンドとサーバー側 API(セッション作成、エフェメラルトークン発行、プロフィール/スキル/履歴 API)の実装基盤をどうするか。オーナーから「Next.js 16.5 を使い、Route Handler は Go で実装する」という指定がある。
+
+## Decision Drivers
+
+* オーナー指定(Next.js 16.5、Route Handler は Go)
+* フロントとバックエンドを一つのプロジェクトで開発したい
+* Go Route Handlers は **experimental** であり、制約が未確定の点が多い
+
+## Considered Options
+
+* Next.js 16.5 + Go Route Handlers(`route.go`)
+* Next.js(TypeScript Route Handlers)
+* Next.js + 独立した Go サービス
+
+## Decision Outcome
+
+Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定であり、フロントと API を同一プロジェクトで扱えるため。ただし experimental のため、下記の Confirmation と代替策を前提とする。
+
+### 公式ブログ(Next.js 16.5)で確認できた事実
+
+出典: <https://nextjs.org/blog/next-16-5>
+
+* experimental。`next.config.ts` で `experimental: { goRoutes: true }` を有効化する。Turbopack 利用プロジェクトが対象。
+* Go 1.24 以上が必要。
+* `route.go` を App Router の任意の位置に置く。Turbopack がネイティブ実行ファイルにコンパイルし、そのルートパスで配信する(残りは TypeScript のまま)。
+* 例: `app/api/hello/route.go`(`package route`、`func GET(w http.ResponseWriter, r *http.Request)`)が `GET /api/hello` を処理する。編集時は自動再コンパイルされる。
+
+### 要確認(ブログに記載がなく、推測しない)
+
+* POST/PUT/DELETE、動的ルート(`{id}`)、リクエストボディ/ヘッダーの扱い
+* 環境変数(API キー)の受け渡し、依存モジュール(go.mod)の扱い
+* ストリーミング応答、WebSocket、長時間接続の可否
+* 本番ビルドと、デプロイ先 **Cloud Run**([ADR-0007](0007-infrastructure-cloud-run-tidb-r2.md))での動作、非対応環境
+* experimental 機能の安定化方針・破壊的変更
+
+### Consequences
+
+* Good, because 単一リポジトリで UI と API を管理できる
+* Good, because Go の型安全性・実行速度を使える
+* Bad, because experimental で仕様が変わる可能性がある
+* Bad, because 上記「要確認」が未解決のうちは設計が仮置きになる
+
+### Confirmation
+
+実装着手前に小さな PoC で次を検証する: (1) POST ルート、(2) 環境変数、(3) 本番ビルド、(4) Cloud Run での実行。結果で本 ADR を更新(必要なら supersede)。API 境界は HTTP/JSON 仕様([03-specification.md](../requirements/03-specification.md) §4)として固定し、実装言語に依存させない(TypeScript Route Handlers 等へ退避可能にする)。
+
+## Pros and Cons of the Options
+
+### Next.js 16.5 + Go Route Handlers
+
+* Good, because オーナー指定、単一プロジェクト
+* Bad, because experimental、制約未確定
+
+### Next.js(TypeScript Route Handlers)
+
+* Good, because 安定機能、Google の公式 JS SDK(`@google/genai`)で `authTokens.create` を呼べる
+* Bad, because オーナー指定(Go)に反する
+
+### Next.js + 独立した Go サービス
+
+* Good, because Go サービスを自由にデプロイでき、WebSocket 等の制約を受けにくい
+* Bad, because 構成・デプロイ先が二つになり、オーナー指定の「Route Handler は Go」とも異なる
+
+## More Information
+
+* <https://nextjs.org/blog/next-16-5>(Go Route Handlers)。詳細は同記事から案内されている「Native Languages in Next.js」を要確認。
+* Go から Gemini のエフェメラルトークンを発行する方法(公式 SDK の有無、REST `POST /v1beta/auth_tokens` の直接呼び出し)は [ADR-0005](0005-live-api-connection-and-auth.md) 参照。

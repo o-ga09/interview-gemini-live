@@ -1,0 +1,234 @@
+# 03. 仕様
+
+要件([02-requirements.md](02-requirements.md))を、画面・フロー・データ・境界として具体化する。
+`要確認` は推測せず保留している点。外部仕様は 2026-12-03 時点の公式ドキュメントに基づく。
+
+## 1. 全体アーキテクチャ(案)
+
+デプロイ先は **Cloud Run**、永続化は **TiDB**(メタデータ・プロフィール・スキル・文字起こし・評価)と **Cloudflare R2**(録音などのオブジェクト。採用する場合)。個人利用前提([ADR-0007](../adr/0007-infrastructure-cloud-run-tidb-r2.md)、[ADR-0009](../adr/0009-personal-use-scope.md))。
+
+```mermaid
+flowchart LR
+  subgraph Browser["ブラウザ(React / assistant-ui)"]
+    UI["チャット UI + 音声コントロール"]
+    AW["AudioWorklet<br/>マイク PCM 16kHz / 再生 PCM 24kHz"]
+  end
+
+  subgraph CR["Cloud Run"]
+    subgraph Next["Next.js 16.5 (Turbopack)"]
+      FE["App Router(画面)"]
+      GO["Go Route Handlers (route.go)<br/>セッション作成 / トークン発行 / API"]
+    end
+  end
+
+  GEMINI["Gemini Live API<br/>(WSS / BidiGenerateContent)"]
+  GAUTH["Gemini API<br/>auth_tokens(REST)"]
+  TEXT["Gemini テキストモデル<br/>(評価生成: gemini-4-neon 案)"]
+  TIDB[("TiDB<br/>プロフィール・スキル・履歴")]
+  R2[("Cloudflare R2<br/>録音(採用時のみ)")]
+
+  UI -->|HTTPS JSON| GO
+  FE --- UI
+  GO -->|発行リクエスト 長期 API キー| GAUTH
+  GAUTH -.->|短命トークン| GO
+  GO -->|SQL| TIDB
+  GO -->|評価生成| TEXT
+  GO -.->|署名付き URL| R2
+  AW <-->|WSS 音声 / 文字起こし<br/>エフェメラルトークン| GEMINI
+  UI -.->|録音アップロード 採用時| R2
+```
+
+- 音声ストリームはブラウザ ⇔ Live API の**直接接続**(client-to-server)を推奨案とする。長期 API キーは Go Route Handler のみが保持する([ADR-0005](../adr/0005-live-api-connection-and-auth.md))。
+- ブラウザ直結を採らない場合(server-to-server プロキシ)は、Go Route Handler が WebSocket を中継する必要がある。**Go Route Handlers が WebSocket / 長時間ストリーミングを扱えるかは公式ブログに記載がなく要確認**(§4.3)。
+- **Cloud Run 上での Go Route Handlers の動作は未確認**(要確認): ビルドで Turbopack が生成するネイティブ実行ファイルをコンテナに含められるか、Go のビルド環境が必要か、等。公式ブログには記載がない。
+
+## 2. 画面
+
+| ID | 画面 | 主な内容 |
+|---|---|---|
+| S-1 | ホーム | 新規練習の開始、最近のセッション、プロフィール未入力時の誘導 |
+| S-2 | プロフィール | 経歴・志望先などの入力/編集/削除(F-4)。保存範囲の説明(§7) |
+| S-3 | スキル選択 | 標準スキル/自作スキルの一覧、プレビュー(面接官タイプ、質問観点、評価基準、時間) |
+| S-4 | スキル編集 | スキル定義の作成・複製・編集(F-8)。検証エラー表示 |
+| S-5 | 練習(セッション) | assistant-ui のチャット表示(文字起こし)、マイク ON/OFF、割り込み、残り時間、終了ボタン、接続状態 |
+| S-6 | 振り返り | 評価・フィードバック(F-9)、文字起こし、(採用時)録音再生 |
+| S-7 | 履歴 | 過去セッション一覧、閲覧、削除(F-10) |
+| S-8 | 設定・プライバシー | データ保存の同意状態、全データ削除(個人利用のため、アカウント管理画面は持たない) |
+
+練習画面(S-5)の状態: `準備中 → 接続中 → 面接中 → (再接続中) → 終了処理中 → 完了` / `エラー`。
+
+## 3. セッションの流れ
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as 本人
+  participant B as ブラウザ (assistant-ui)
+  participant G as Go Route Handler (Cloud Run)
+  participant DB as TiDB
+  participant A as Gemini API (auth_tokens)
+  participant L as Gemini Live API
+  participant T as テキストモデル (評価生成)
+  participant R as Cloudflare R2
+
+  U->>B: スキル選択・開始
+  B->>G: POST /api/sessions
+  G->>DB: スキル・プロフィール取得
+  G->>A: エフェメラルトークン発行(設定を固定)
+  A-->>G: 短命トークン
+  G-->>B: sessionId + token
+  B->>L: WSS 接続 (access_token) + setup
+  loop 面接中
+    B->>L: マイク音声 PCM 16kHz
+    L-->>B: 応答音声 PCM 24kHz + 文字起こし
+  end
+  Note over B,L: 約10分ごとに切断 → sessionResumption で再接続
+  U->>B: 終了
+  B->>G: POST transcript
+  G->>DB: 文字起こし保存
+  opt 録音を採用する場合
+    B->>R: 署名付き URL で録音アップロード
+  end
+  G->>T: 文字起こし+評価基準で評価生成(案B)
+  T-->>G: 評価
+  G->>DB: 評価保存
+  G-->>B: 評価表示(本人の振り返り用)
+```
+
+手順(文章):
+
+1. S-3 でスキルを選び、S-1/S-2 のプロフィールが入力済みであることを確認。
+2. ブラウザ → `POST /api/sessions`(個人利用の前提でも、Cloud Run が公開されると誰でもトークンを発行でき API 料金が本人に課金されるため、最低限のアクセス制御が必要。方式は §9 Q1)(スキル ID、使用するプロフィール範囲)。
+3. Go Route Handler がスキルとプロフィールから**システムインストラクションを組み立て**、Live API の `auth_tokens` でエフェメラルトークンを発行して返す(`uses: 1`、`liveConnectConstraints` でモデルと設定を固定し、システムインストラクションを**サーバー側に留める**ことが公式に可能)。
+4. ブラウザがエフェメラルトークン(`access_token` クエリ)で `BidiGenerateContentConstrained` に WSS 接続し、最初に setup を送る。
+5. マイク音声(PCM 16bit 16kHz)を送信、応答音声(PCM 24kHz)を再生。入出力の文字起こしを有効にし assistant-ui に反映。
+6. 接続は約 10 分で切れるため、**セッション再開**(`sessionResumption`)と**コンテキスト圧縮**(`contextWindowCompression`)で継続。GoAway 通知を受けたら再接続。再開ハンドルは 2 時間有効。
+7. ユーザーが終了、または時間切れで終了 → 文字起こしを Route Handler に送って保存(§5)。
+8. 評価生成(S-6): **案A** 同一セッション内で最後に評価を話させる / **案B** 終了後に文字起こしを別のテキスト生成呼び出しへ渡す。構造化された評価結果が欲しいため案B を推奨(未確定、§9 Q3)。案B のテキストモデルには、オーナー指定の `gemini-4-neon`(テキスト出力のモデル)を充てる案([ADR-0008](../adr/0008-model-selection.md)、proposed)。評価は**本人の振り返り専用**で、共有機能は作らない。
+
+異常系: マイク拒否、ネットワーク断(再接続→失敗時は文字起こしまでを保存して終了)、トークン期限切れ(新セッション開始は発行後 1 分以内、等の既定値は公式。調整要否は要確認)。
+
+## 4. API 境界
+
+### 4.1 Go Route Handlers(Next.js 16.5)で確認できた仕様
+
+出典: <https://nextjs.org/blog/next-16-5> の「Go Route Handlers」節。
+
+- **experimental**。`next.config.ts` の `experimental.goRoutes: true` が必要。**Turbopack** 利用プロジェクトが前提。
+- Go **1.24 以上**が必要。
+- App Router の任意の位置に `route.go` を置く(TypeScript のルートと併存可)。Turbopack がネイティブ実行ファイルへコンパイルし、そのルートパスで配信する。開発中は編集で自動再コンパイル。
+- ブログ記載の例: `package route`、`net/http` のシグネチャ `func GET(w http.ResponseWriter, r *http.Request)`。HTTP メソッド名の関数で定義するとみられるが、**POST 等の他メソッド・動的ルート・ミドルウェア連携・環境変数の渡し方・ストリーミング/WebSocket・本番ビルド/デプロイ先(Vercel 等)での扱いはブログに記載がない → 要確認**。詳細として案内されている「Native Languages in Next.js」の記事も追って確認すること。
+
+### 4.2 提案 API(HTTP/JSON、Go 実装)
+
+> ルートの形はブログ例(`app/api/hello/route.go` → `/api/hello`)に倣う。メソッド・パラメータの扱いは §4.1 の要確認事項が解消するまで仮置き。
+
+| メソッド/パス | 用途 | 備考 |
+|---|---|---|
+| `POST /api/sessions` | セッション作成+エフェメラルトークン発行 | 返却: `sessionId`, `token`(`auth_tokens` の `name`), `model`, 有効期限 |
+| `POST /api/sessions/{id}/transcript` | 終了時の文字起こし・メタデータ保存 | 保存の可否はプライバシー設定に従う |
+| `POST /api/sessions/{id}/evaluation` | 評価生成(案B) | スキルの評価基準を使用 |
+| `GET /api/sessions` / `GET,DELETE /api/sessions/{id}` | 履歴 | |
+| `GET,PUT /api/profile` / `DELETE /api/profile` | プロフィール | |
+| `GET,POST /api/skills` / `GET,PUT,DELETE /api/skills/{id}` | スキル | 標準スキルは読み取り専用 |
+
+認証(ユーザー識別)方式は未決定(§9 Q1)。
+
+### 4.3 Live API 接続の選択肢
+
+| 案 | 概要 | 長所 | 短所 |
+|---|---|---|---|
+| A. ブラウザ直結 + エフェメラルトークン(推奨) | Go が `auth_tokens` で短命トークン発行、ブラウザが WSS 直結 | 低遅延、サーバーが音声を中継しない、公式推奨 | トークンはブラウザに露出(短命・使用回数・設定固定で緩和)。音声はサーバーを通らないため、サーバー側録音は不可 |
+| B. サーバープロキシ(WSS 中継) | ブラウザ→Go→Live API | キー・プロンプト・音声を全てサーバー管理、サーバー側ログ/録音が可能 | 遅延と帯域・実装コスト増。Go Route Handlers の WebSocket/長時間接続対応が**要確認** |
+| C. 標準 API キーをブラウザに渡す | | 簡単 | 公式が本番では非推奨。**不採用** |
+
+詳細は [ADR-0005](../adr/0005-live-api-connection-and-auth.md)(proposed)。
+
+エフェメラルトークンの公式仕様(要点): 既定で新規セッション開始は発行後 1 分以内(`newSessionExpireTime`)、メッセージ送信は 30 分(`expireTime`)。`uses: 1` で単一セッション。トークンは Live API のみ有効。接続は v1beta エンドポイントの `BidiGenerateContentConstrained?access_token=...`。
+
+## 5. データ
+
+> 保存先: 構造化データは **TiDB**、録音などのオブジェクトは **Cloudflare R2**(採用時のみ)。([ADR-0007](../adr/0007-infrastructure-cloud-run-tidb-r2.md))。以下は論理モデル(スキーマは未設計)。個人利用のため `User` エンティティは持たない(単一利用者。複数ユーザー化は対象外)。
+
+| エンティティ | 主な項目 |
+|---|---|
+| Profile | id, 職歴(会社・期間・役割・実績), スキル, 学歴, 志望先(企業・職種・求人要約), 自己 PR, 更新日時 |
+| Skill | §6 のスキル定義(id, version, 種別=標準/自作, 本文, 更新日時) |
+| Session | id, skillId+version, profileスナップショットの扱い(要確認), 開始/終了, モデル名, ステータス |
+| TranscriptTurn | sessionId, 話者(interviewer/candidate), テキスト, タイムスタンプ |
+| Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
+| Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
+
+TiDB は MySQL 互換。文字起こし本文・プロフィールなど個人情報を含む列の暗号化や保存期間は未決定(§9 Q2)。
+
+## 6. スキル機構
+
+**スキル**=面接官 AI の振る舞いを定義する、差し替え可能なデータ単位。コードではなく**宣言的な定義(Markdown+frontmatter など。形式は要確認)**として扱う。
+
+### 6.1 スキルが定義するもの
+
+| 区分 | 例 |
+|---|---|
+| メタ | 名前、説明、バージョン、言語 |
+| 面接官ペルソナ | タイプ(人事/現場マネージャー/技術面接/圧迫気味)、口調、丁寧さ、性別・声(Live API の voice 選択) |
+| 質問観点 | 見る観点(志望動機、実績の深掘り、論理性、チームワーク等)、質問数・順序方針、深掘りの強さ |
+| 進行 | 想定時間、導入/本編/逆質問/クロージングの流れ |
+| 評価基準 | 基準名・重み・採点ルーブリック、フィードバックの粒度 |
+| 制約 | 禁止事項(差別につながる質問をしない等)、安全上のガード |
+| 入力要求 | 必要なプロフィール項目(例: 志望先は必須) |
+
+### 6.2 組み込み方法
+
+- スキル本文+プロフィール → **システムインストラクションへ合成**(Go 側で実施、ブラウザには渡さない/トークン発行時に固定)。
+- 合成テンプレートは固定部(安全・日本語・面接官としての振る舞い)とスキル部に分け、スキル部がガードを上書きできないようにする。
+- 標準スキルはリポジトリ同梱(読み取り専用)、自作スキルはユーザーデータとして保存。
+- スキルにはバージョンを付け、セッションが使用したバージョンを記録する(再現性)。
+
+### 6.3 要確認
+
+- スキル形式(YAML/Markdown/JSON)と検証スキーマ。
+- 関数呼び出し(Live API の tool use)をスキルから使わせるか(例: タイマー、質問バンク)。初期は無し案。
+- ユーザー作成スキル内のプロンプトインジェクション/不適切指示への対処。
+
+## 7. プライバシー・個人情報・音声の扱い
+
+> 方針案。オーナー確認前。法令・規約面は専門家確認が必要(要確認)。
+
+### 7.1 取り扱うデータ
+
+プロフィール(氏名・職歴・志望先等)、音声(マイク入力)、文字起こし、評価。いずれも**個人情報となり得る**。
+
+### 7.2 方針案
+
+| 項目 | 方針案 |
+|---|---|
+| 最小化 | プロフィールに氏名・連絡先・住所など面接練習に不要な項目は求めない。入力欄にもその旨を表示 |
+| 外部送信 | プロフィール要約と音声が Gemini API(Google)へ送信されることを、初回利用時と設定画面で明示する(個人利用のため同意管理ではなく通知) |
+| 音声の保存 | **既定は保存しない**(ブラウザ直結のためサーバーは音声を受け取らない)。録音保存(F-12)の要否は未決定。採用する場合は、ブラウザ側で録音し、署名付き URL で R2 へ直接アップロードする案(サーバーは音声を経由しない)。保存期間・削除手段を設ける |
+| 文字起こし | 保存は opt-in。保存しない場合はセッション中のメモリのみ。保存する場合もユーザーが個別/一括で削除可能 |
+| プロフィール | TiDB に保存。削除機能を提供 |
+| ログ | 個人情報・音声・文字起こし本文をアプリログに出さない(NF-9) |
+| 利用者 | 本人のみ(個人利用)。他人のデータは扱わない |
+| Google 側の取扱い | 公式の料金ページ上、Gemini 4 Live は「製品改善への利用(Used to improve our products)」が Free tier では **Yes**、Paid tier では **No** と記載。個人情報を送るため **Paid tier(請求先設定済みプロジェクト)で利用する**ことを推奨。保持期間など詳細な規約は未確認 |
+
+## 8. エラー・制限(Live API 由来)
+
+- 音声のみセッションは圧縮なしで最大 15 分、音声+映像は 2 分。コンテキストウィンドウ圧縮で延長可。接続自体は約 10 分で終了し、セッション再開で継続(GoAway 通知あり)。映像は初期スコープ外。
+- モデル名は更新が早い(公式の比較表に Gemini 4 Live / 3.8 Live / 3.1 Flash Live Preview / 2.5 Flash Live Preview が並ぶ)。
+- **オーナー指定のモデル `gemini-4-neon`**: 公式ドキュメントに実在し、料金ページにも掲載(Free tier なし。入力 $3.00 / 出力 $15.00 per 1M tokens)。ただしモデルページで **出力は Text のみ・Audio generation 非対応・「Live API」は Not supported** と記載され、Live API の対象モデル一覧にも含まれない。**音声のリアルタイム対話モデルとしては使えない見込み**。音声対話には Live API 対応モデル(例: `gemini-4-live`。料金は音声入力 $3.00/1M tokens または $0.005/分、音声出力 $12.00/1M tokens または $0.018/分)が必要。詳細と提案は [ADR-0008](../adr/0008-model-selection.md)。
+- 入出力の文字起こしは機能として提供されている。
+
+## 9. 未解決事項
+
+解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Cloud Run、DB は TiDB、オブジェクトは Cloudflare R2。
+
+- Q1. 個人利用でも公開 URL になる以上、アクセス制御は必要か。必要なら方式は(Cloud Run の IAM/IAP、Cloudflare Access、共有シークレット等)。**ユーザーアカウントは作らない**前提での最小構成を決める。
+- Q2. TiDB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。TiDB の利用形態(TiDB Cloud のプラン、接続方法)。
+- Q3. 評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
+- Q4. Go Route Handlers で、POST・動的ルート・環境変数・ストリーミング/WebSocket・**Cloud Run での本番ビルド/実行**(Go ツールチェーン、コンテナ構成、コールドスタート)は可能か(公式追記/PoC で確認)。
+- Q5. 接続方式は案A(ブラウザ直結)でよいか。サーバー側録音を将来必要とするか。
+- Q6. スキルの記述形式、ツール呼び出し利用の可否。スキル共有(F-13)は共有機能を作らない方針に合わせて見送りでよいか。
+- Q7. 録音保存(F-12)を提供するか。提供する場合の保存期間・R2 の公開設定(非公開)・署名付き URL の運用。
+- Q8. **Live API 対応モデルの確定**(オーナー指定の `gemini-4-neon` は Live API 非対応と記載。`gemini-4-live` 等への変更でよいか)。日本語品質は PoC で評価。
+- Q9. プロフィールをセッションに「スナップショット」するか、参照にするか。
+- Q10. Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか。
