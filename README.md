@@ -2,7 +2,7 @@
 
 Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自身が使う個人用(主に転職面接、日本語のみ)。
 
-> ステータス: **ドキュメント策定フェーズ**(コードは未着手)。docs の内容はレビュー前の初版で、未確定事項は各文書の「未解決事項」に質問形で残しています。
+> ステータス: **初期実装中**(プロジェクト雛形まで)。docs の内容はレビュー前の初版で、未確定事項は各文書の「未解決事項」に質問形で残しています。
 
 ## 何を解決するか
 
@@ -14,12 +14,32 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 | 領域 | 採用(案) | 備考 |
 |---|---|---|
 | フレームワーク | Next.js 16.5 | Go Route Handlers は**実験的機能**([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md)) |
-| Route Handler | Go(`route.go`) | Go 1.24 以上、Turbopack 前提 |
+| Route Handler | Go(`route.go`) | Go 1.27.4(Next.js の要件は 1.24 以上)、Turbopack 前提 |
 | リアルタイム音声 | Gemini Live API | [ADR-0003](docs/adr/0003-gemini-live-api.md)、接続・認証方式は [ADR-0005](docs/adr/0005-live-api-connection-and-auth.md)(proposed) |
 | チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
 | スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
 | インフラ | Vercel + Neon(Postgres、Vercel Marketplace)+ Cloudflare R2 | [ADR-0010](docs/adr/0010-infrastructure-vercel-marketplace-db-r2.md)(ADR-0007 を置き換え)。全体図は [仕様 §1](docs/requirements/03-specification.md) |
 | モデル | Live 対応モデル(要確認)+ gemini-4-neon(評価生成案) | `gemini-4-neon` は Live API 非対応と公式に記載。[ADR-0008](docs/adr/0008-model-selection.md)(proposed) |
+
+## 開発手順
+
+前提: Node.js 20.9 以上、pnpm、**Go 1.27.4**(Next.js 16.5 の最低要件は 1.24。プロジェクトは `go.mod` で 1.27.4 に固定)(`route.go` のコンパイルに必要。無いと `next dev` / `next build` が Go ルートを処理できない)。
+
+```bash
+pnpm install
+cp .env.example .env.local   # 値を設定(秘密情報はコミットしない)
+pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/health が Go で動作
+```
+
+| コマンド | 内容 |
+|---|---|
+| `pnpm lint` / `pnpm format` | oxlint + oxfmt による lint / format(Markdown は対象外) |
+| `pnpm typecheck` | `tsc --noEmit` |
+| `pnpm test` | Vitest |
+| `pnpm test:go` | Go のテスト(`go test ./...`) |
+| `pnpm build` | 本番ビルド(Go ルートのコンパイルを含む) |
+
+Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 
 ## ドキュメント
 

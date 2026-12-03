@@ -60,3 +60,10 @@
 - Q4. ロゴ・アプリ名が未定のため、ワードマークは未作成。
 - Q5. ダークテーマを初期リリースに含めるか。
 - Q6. 流用元の「ミュート文字・プレースホルダが 4.5:1 未満」という仕様は踏襲せず、本案では 4.5:1 以上に引き上げた。この方針で良いか。
+
+## 6. 実装(Issue #5)
+
+- トークン: `app/tokens.css`(値は `--c-*` に集約し、Tailwind の `--color-*` が参照。差し替えは `--c-*` と `lib/color-tokens.ts` の更新のみ)。
+- テーマ切替: OS 設定(`prefers-color-scheme`)に従い、`<html data-theme="light|dark">` で上書き可能(§4 の「要確認」への暫定対応。オーナー確認後に確定)。
+- コンポーネント: `components/ui/`(Button / Card / Input / Badge / Switch)。
+- コントラストは `lib/contrast.test.ts`(Vitest)で light/dark 両方を検証。
