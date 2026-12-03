@@ -33,7 +33,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 出典: <https://nextjs.org/blog/next-16-5>
 
 * experimental。`next.config.ts` で `experimental: { goRoutes: true }` を有効化する。Turbopack 利用プロジェクトが対象。
-* Go 1.24 以上が必要。
+* Go 1.24 以上が必要(Next.js 側の要件)。本プロジェクトは Go 1.27.4 を使用(`go.mod`)。
 * `route.go` を App Router の任意の位置に置く。Turbopack がネイティブ実行ファイルにコンパイルし、そのルートパスで配信する(残りは TypeScript のまま)。
 * 例: `app/api/hello/route.go`(`package route`、`func GET(w http.ResponseWriter, r *http.Request)`)が `GET /api/hello` を処理する。編集時は自動再コンパイルされる。
 

@@ -48,13 +48,9 @@
   *,
   *::before,
   *::after {
-    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion は全体を確実に上書きする */
     animation-duration: 0.01ms !important;
-    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion は全体を確実に上書きする */
     animation-iteration-count: 1 !important;
-    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion は全体を確実に上書きする */
     transition-duration: 0.01ms !important;
-    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion は全体を確実に上書きする */
     scroll-behavior: auto !important;
   }
 }

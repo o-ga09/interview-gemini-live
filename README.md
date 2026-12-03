@@ -14,7 +14,7 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 | 領域 | 採用(案) | 備考 |
 |---|---|---|
 | フレームワーク | Next.js 16.5 | Go Route Handlers は**実験的機能**([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md)) |
-| Route Handler | Go(`route.go`) | Go 1.24 以上、Turbopack 前提 |
+| Route Handler | Go(`route.go`) | Go 1.27.4(Next.js の要件は 1.24 以上)、Turbopack 前提 |
 | リアルタイム音声 | Gemini Live API | [ADR-0003](docs/adr/0003-gemini-live-api.md)、接続・認証方式は [ADR-0005](docs/adr/0005-live-api-connection-and-auth.md)(proposed) |
 | チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
 | スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
@@ -23,7 +23,7 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 
 ## 開発手順
 
-前提: Node.js 20.9 以上、pnpm、**Go 1.24 以上**(`route.go` のコンパイルに必要。無いと `next dev` / `next build` が Go ルートを処理できない)。
+前提: Node.js 20.9 以上、pnpm、**Go 1.27.4**(Next.js 16.5 の最低要件は 1.24。プロジェクトは `go.mod` で 1.27.4 に固定)(`route.go` のコンパイルに必要。無いと `next dev` / `next build` が Go ルートを処理できない)。
 
 ```bash
 pnpm install
@@ -33,7 +33,7 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 
 | コマンド | 内容 |
 |---|---|
-| `pnpm lint` / `pnpm format` | Biome による lint / format(対象は TS/JSON/CSS) |
+| `pnpm lint` / `pnpm format` | oxlint + oxfmt による lint / format(Markdown は対象外) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | Vitest |
 | `pnpm test:go` | Go のテスト(`go test ./...`) |
