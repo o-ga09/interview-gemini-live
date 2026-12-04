@@ -58,10 +58,10 @@ informed:
   * 注意: goose の Provider と違い、sql-migrate が複数プロセスの同時実行を排他する仕組みは確認できていない。Production ビルドは通常 1 本ずつなので、単一実行を前提とする。
   * Atlas は宣言的で強力だが、外部 CLI/サービスへの依存が増え、個人利用の規模には過剰。GORM の `AutoMigrate` は変更履歴・ロールバックが残らないため不採用。
 * マイグレーションは **direct 接続**で実行する(DDL を使うため。公式もマイグレーションには direct を推奨)。
-* 適用は **Vercel の Production ビルド時**(`VERCEL_ENV=production`)に `scripts/vercel-build.sh` が `go run ./cmd/migrate` を実行して行う(オーナー決定)。接続先は Vercel の環境変数 `DATABASE_URL_UNPOOLED`(Neon 連携が設定済み)。ローカルからは `pnpm db:migrate`。
+* 適用は **Vercel のビルド時**(Production / Preview 共通)に `scripts/vercel-build.sh` が `go run ./cmd/migrate` を実行して行う(オーナー決定)。接続先は Vercel の環境変数 `DATABASE_URL_UNPOOLED`(Neon 連携が設定済み)。ローカルからは `pnpm db:migrate`。
   * 失敗するとビルドが止まるため、スキーマが古いままコードがデプロイされるのを防げる。
-  * Preview ビルドでは適用しない(Production と同じ DB を共有しているため)。Preview はマージ前の新スキーマを前提にしたコードを動かせない点に注意。DB を Preview ごとに分けた場合は、Preview でも適用する方針に見直す。
-  * 留意: ビルドが migrate の後で失敗すると、DB だけ先に進む。マイグレーションは後方互換(列追加→切替→削除の段階分け)で書く。同じ時間帯に Production ビルドが重なると sql-migrate は排他しないため競合しうる(個人利用では稀と見ている)。
+  * 注意: Production と Preview が**同じ DB を共有している間**は、Preview ビルド(未マージのブランチ)のマイグレーションも本番相当の DB に適用される。Preview ごとに DB を分ける(Neon のブランチ化)まで、この状態が続く。分離を強く推奨する。
+  * 留意: ビルドが migrate の後で失敗すると DB だけ先に進む。マイグレーションは後方互換(列追加→切替→削除の段階分け)で書く。ビルドが同時に走ると sql-migrate は排他しないため競合しうる(個人利用では稀と見ている)。
 * ローカル開発は docker の Postgres、または Neon の開発用ブランチ(README 参照)。CI は GitHub Actions の service container。
 
 ### 未解決(推測で確定しない)
