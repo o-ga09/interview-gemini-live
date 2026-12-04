@@ -1,4 +1,4 @@
-// Package db は Neon(Postgres)への接続とマイグレーション適用を提供する。
+// Package db は Neon(Postgres)への接続(GORM)とマイグレーション適用(sql-migrate)を提供する。
 // 方針は docs/adr/0011-neon-connection-and-migrations.md。
 package db
 
@@ -8,16 +8,17 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"os"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
+	migrate "github.com/rubenv/sql-migrate"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 //go:embed migrations/*.sql
@@ -87,34 +88,51 @@ func isLocalHost(h string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Open は接続プールを作る。プールはプロセスのグローバルに 1 つ持ち、リクエストごとに作らない。
-func Open(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
+// Open は GORM の DB ハンドルを作る。ハンドル(コネクションプール)はプロセスのグローバルに 1 つ持ち、
+// リクエストごとに作らない。
+func Open(ctx context.Context, cfg Config) (*gorm.DB, error) {
 	cc, err := connConfig(cfg.URL)
 	if err != nil {
 		return nil, err
 	}
-	pc, err := pgxpool.ParseConfig(cfg.URL)
-	if err != nil {
-		return nil, errors.New("invalid database URL")
+	sqlDB := stdlib.OpenDB(*cc)
+	maxConns := int(cfg.MaxConns)
+	if maxConns < 1 {
+		maxConns = DefaultMaxConns
 	}
-	pc.ConnConfig = cc
-	pc.MaxConns = cfg.MaxConns
-	if pc.MaxConns < 1 {
-		pc.MaxConns = DefaultMaxConns
-	}
-	pc.MinConns = 0
+	sqlDB.SetMaxOpenConns(maxConns)
+	sqlDB.SetMaxIdleConns(maxConns)
 	// 関数の凍結中はアイドル接続を閉じるタイマーが止まるため、寿命とアイドル時間を短くする。
-	pc.MaxConnIdleTime = 30 * time.Second
-	pc.MaxConnLifetime = 5 * time.Minute
-	pool, err := pgxpool.NewWithConfig(ctx, pc)
+	sqlDB.SetConnMaxIdleTime(30 * time.Second)
+	sqlDB.SetConnMaxLifetime(5 * time.Minute)
+
+	g, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
+		// SQL のパラメータ値(個人情報を含みうる)をログに出さない(NF-9)。
+		Logger:         logger.Default.LogMode(logger.Silent),
+		TranslateError: true,
+		// 初期化時に接続しない(接続は最初のクエリで遅延して張る)。
+		DisableAutomaticPing: true,
+		// 単純な CRUD に暗黙のトランザクションは不要(往復回数を減らす)。
+		SkipDefaultTransaction: true,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("create pool: %w", err)
+		_ = sqlDB.Close()
+		return nil, errors.New("open database") // 元のエラーは接続文字列を含みうるため出さない
 	}
-	return pool, nil
+	return g, nil
+}
+
+// Close は GORM ハンドルの接続プールを閉じる。
+func Close(g *gorm.DB) error {
+	sqlDB, err := g.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.Close()
 }
 
 // Migrate は埋め込み済みのマイグレーションを最新まで適用する。
-// url には Neon の direct(-pooler なし)接続を渡すこと(DDL とセッションロックが必要なため)。
+// url には Neon の direct(-pooler なし)接続を渡すこと(DDL が必要なため)。
 func Migrate(ctx context.Context, url string) error {
 	cc, err := connConfig(url)
 	if err != nil {
@@ -127,11 +145,7 @@ func Migrate(ctx context.Context, url string) error {
 
 // MigrateDB は開いた *sql.DB に対してマイグレーションを適用する。
 func MigrateDB(ctx context.Context, sqlDB *sql.DB) error {
-	p, err := newProvider(sqlDB)
-	if err != nil {
-		return fmt.Errorf("goose provider: %w", err)
-	}
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := migrate.ExecContext(ctx, sqlDB, dialect, migrationSource(), migrate.Up); err != nil {
 		return fmt.Errorf("migrate up: %w", err)
 	}
 	return nil
@@ -139,18 +153,14 @@ func MigrateDB(ctx context.Context, sqlDB *sql.DB) error {
 
 // MigrateDown は全マイグレーションを巻き戻す(テスト用)。
 func MigrateDown(ctx context.Context, sqlDB *sql.DB) error {
-	p, err := newProvider(sqlDB)
-	if err != nil {
-		return err
+	if _, err := migrate.ExecMaxContext(ctx, sqlDB, dialect, migrationSource(), migrate.Down, 0); err != nil {
+		return fmt.Errorf("migrate down: %w", err)
 	}
-	_, err = p.DownTo(ctx, 0)
-	return err
+	return nil
 }
 
-func newProvider(sqlDB *sql.DB) (*goose.Provider, error) {
-	sub, err := fs.Sub(migrationsFS, "migrations")
-	if err != nil {
-		return nil, err
-	}
-	return goose.NewProvider(goose.DialectPostgres, sqlDB, sub)
+const dialect = "postgres"
+
+func migrationSource() migrate.MigrationSource {
+	return migrate.EmbedFileSystemMigrationSource{FileSystem: migrationsFS, Root: "migrations"}
 }

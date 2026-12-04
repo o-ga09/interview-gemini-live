@@ -5,8 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
+	"gorm.io/gorm"
 
 	"github.com/o-ga09/interview-gemini-live/internal/db"
 	"github.com/o-ga09/interview-gemini-live/internal/testdb"
@@ -44,11 +43,11 @@ func TestOpenRequiresTLSForRemoteHosts(t *testing.T) {
 		}
 	}
 	// TLS 指定があればプール作成は成功する(接続は遅延)。
-	p, err := db.Open(ctx, db.Config{URL: "postgres://u:p@ep-x.example.neon.tech/db?sslmode=require", MaxConns: 1})
+	g, err := db.Open(ctx, db.Config{URL: "postgres://u:p@ep-x.example.neon.tech/db?sslmode=require", MaxConns: 1})
 	if err != nil {
 		t.Fatalf("sslmode=require: %v", err)
 	}
-	p.Close()
+	_ = db.Close(g)
 }
 
 func TestInvalidURLDoesNotLeakSecret(t *testing.T) {
@@ -67,31 +66,34 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := db.Migrate(ctx, url); err != nil { // 冪等
 		t.Fatalf("up again: %v", err)
 	}
-	pool, err := db.Open(ctx, db.Config{URL: url, MaxConns: 1})
+	g, err := db.Open(ctx, db.Config{URL: url, MaxConns: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
-	assertTables(t, pool, 6)
+	defer db.Close(g)
+	assertTables(t, g, 6)
 
-	sqlDB := stdlib.OpenDBFromPool(pool)
+	sqlDB, err := g.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := db.MigrateDown(ctx, sqlDB); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	assertTables(t, pool, 0)
+	assertTables(t, g, 0)
 	if err := db.MigrateDB(ctx, sqlDB); err != nil {
 		t.Fatalf("up after down: %v", err)
 	}
-	assertTables(t, pool, 6)
+	assertTables(t, g, 6)
 }
 
-func assertTables(t *testing.T, pool *pgxpool.Pool, want int) {
+func assertTables(t *testing.T, g *gorm.DB, want int) {
 	t.Helper()
 	var n int
-	err := pool.QueryRow(context.Background(),
+	err := g.WithContext(context.Background()).Raw(
 		`SELECT count(*) FROM information_schema.tables
 		 WHERE table_schema = current_schema()
-		   AND table_name IN ('profiles','skills','sessions','transcript_turns','evaluations','recordings')`).Scan(&n)
+		   AND table_name IN ('profiles','skills','sessions','transcript_turns','evaluations','recordings')`).Scan(&n).Error
 	if err != nil || n != want {
 		t.Fatalf("tables = %d (err %v), want %d", n, err, want)
 	}

@@ -6,7 +6,7 @@ consulted:
 informed:
 ---
 
-# Neon への接続は pgx + Neon の pooled 接続(小さなクライアントプール)、マイグレーションは goose(direct 接続)とする
+# Neon への接続は GORM(pgx ドライバ)+ Neon の pooled 接続(小さなクライアントプール)、マイグレーションは sql-migrate(direct 接続)とする
 
 ## Context and Problem Statement
 
@@ -24,13 +24,15 @@ informed:
 
 接続:
 
-* pgx v5 + `pgxpool`(TCP)+ Neon の pooled 接続【案】
+* GORM(`gorm.io/gorm` + `gorm.io/driver/postgres`、ドライバは pgx v5)+ Neon の pooled 接続【オーナー決定】
+* pgx v5 + `pgxpool` を直接使う(初版の実装。GORM 採用により置き換え)
 * Neon の serverless driver(HTTP/WebSocket)。公式 docs では JavaScript 向けとして案内されており、Go からの利用は未確認のため見送り
 * direct 接続のみ(プーラーなし)
 
 マイグレーション:
 
-* goose【案】
+* sql-migrate(`github.com/rubenv/sql-migrate`)【オーナー決定】
+* goose(初版の実装。sql-migrate に置き換え)
 * golang-migrate
 * Atlas
 * ORM 付属(GORM AutoMigrate 等)
@@ -39,21 +41,23 @@ informed:
 
 ### 接続
 
-* ドライバは **pgx v5**。アプリ用は `pgxpool`、マイグレーション用は `pgx/stdlib`(`database/sql`)。
+* ORM は **GORM**(オーナー決定)。ドライバは `gorm.io/driver/postgres`(内部で pgx v5)。`pgx/stdlib` の `*sql.DB` を GORM に渡し、プールサイズ・寿命は `database/sql` の `SetMaxOpenConns` 等で設定する。マイグレーションも同じ `pgx/stdlib` の `*sql.DB` を使う。
+* GORM は `AutoMigrate` を使わない(スキーマは sql-migrate の SQL が唯一の定義)。`TranslateError: true` で一意制約違反を `gorm.ErrDuplicatedKey` に変換し、`DisableAutomaticPing: true` で初期化時に接続しない(接続は最初のクエリで遅延)。ロガーは Silent にし、SQL のパラメータ値(個人情報を含みうる)をログに出さない(NF-9)。
 * アプリ実行時は **pooled 接続**(環境変数 `DATABASE_URL`、ホスト名に `-pooler`)。Neon 公式は PgBouncer(transaction mode、最大 10,000 クライアント接続)で、serverless / connection-per-request には pooled を使うよう案内している([Connection pooling](https://neon.com/docs/connect/connection-pooling)、[Serverless connection pooling](https://neon.com/docs/guides/serverless-connection-pooling))。
 * **クライアント側プールは小さく**(既定 `MaxConns=2`、`DATABASE_MAX_CONNS` で変更)。公式は serverless で 1〜2 を推奨。プールはプロセスのグローバルに 1 つだけ持ち、リクエストごとに作らない。Vercel Fluid Compute のように 1 インスタンスが複数リクエストを処理する環境ではプールの共有が有効、とも公式に記載がある。
-* 関数の凍結中はアイドル接続を閉じるタイマーが止まる(公式の「container suspension」の記述)ため、`MaxConnIdleTime=30s`・`MaxConnLifetime=5m` と短くし、`MinConns=0` とする。
+* 関数の凍結中はアイドル接続を閉じるタイマーが止まる(公式の「container suspension」の記述)ため、`SetConnMaxIdleTime(30s)`・`SetConnMaxLifetime(5m)` と短くする。
 * PgBouncer の transaction mode ではセッション状態(`SET`、一時テーブル、SQL レベルの `PREPARE`)が使えない。pgx の既定は名前付き prepared statement のキャッシュだが、プーラーのバージョン依存を避けるため `QueryExecModeCacheDescribe`(名前付き statement を使わない)にしている。
 * **TLS 必須**: ローカル以外のホストでは `sslmode=require` 以上でない接続文字列を `Open` が拒否する(平文フォールバックも拒否)。Neon 公式の接続文字列は `sslmode=require&channel_binding=require`。接続文字列の解析エラーには元の文字列(パスワード)を含めない。
 * 環境変数: `DATABASE_URL`(pooled、アプリ)、`DATABASE_URL_UNPOOLED`(direct、マイグレーション)。`.env.example` に雛形のみ記載し、実値は `.env.local` / Vercel の環境変数。Vercel Marketplace の Neon 連携がこれらの名前の変数を自動設定するかは**未確認**(要確認。異なれば名前をマッピングする)。
 
 ### マイグレーション
 
-* ツールは **goose**(`github.com/pressly/goose/v3`)を採用案とする。
-  * Go のライブラリとして使え、SQL ファイルを `embed` してバイナリ/テストに同梱できる(CLI のインストール不要。`go run ./cmd/migrate`)。
-  * `Up` / `Down` が SQL ファイルで書け、リポジトリの Go 1.27.4 固定にも追加ツールなしで従える。
-  * golang-migrate も同等に使えるが、Provider API と embed の扱いが goose の方が簡潔だった。Atlas は宣言的で強力だが、外部 CLI/サービスへの依存が増え、個人利用の規模には過剰。ORM の自動マイグレーションは変更履歴・ロールバックが残らないため不採用。
-* マイグレーションは **direct 接続**で実行する(DDL・セッションロックを使うため。公式もマイグレーションには direct を推奨)。
+* ツールは **sql-migrate**(`github.com/rubenv/sql-migrate`、オーナー決定)。
+  * Go のライブラリとして使え、SQL ファイル(`-- +migrate Up` / `-- +migrate Down`)を `embed` してバイナリ/テストに同梱できる(CLI のインストール不要。`go run ./cmd/migrate`)。
+  * 適用済みの記録は `gorp_migrations` テーブルに残る。
+  * 注意: goose の Provider と違い、sql-migrate が複数プロセスの同時実行を排他する仕組みは確認できていない。マイグレーションは手動・単一実行(`pnpm db:migrate`)とする。
+  * Atlas は宣言的で強力だが、外部 CLI/サービスへの依存が増え、個人利用の規模には過剰。GORM の `AutoMigrate` は変更履歴・ロールバックが残らないため不採用。
+* マイグレーションは **direct 接続**で実行する(DDL を使うため。公式もマイグレーションには direct を推奨)。
 * 適用は手動(`pnpm db:migrate`)。デプロイ時の自動適用(Vercel のビルド時など)は、ビルド環境から DB へ到達できるか・本番を壊さないか未確認のため**採用しない**(未解決)。
 * ローカル開発は docker の Postgres、または Neon の開発用ブランチ(README 参照)。CI は GitHub Actions の service container。
 
@@ -70,7 +74,8 @@ informed:
 * Good, because TLS 無しの設定ミスを起動時に検出できる
 * Good, because マイグレーションが SQL ファイルとして履歴に残り、テストで up/down/up を検証できる
 * Bad, because 名前付き prepared statement を使わないため、同一クエリの再 Parse コストがある(小規模では無視できる見込み)
-* Bad, because マイグレーションは手動運用(適用忘れの可能性)
+* Bad, because マイグレーションは手動運用(適用忘れの可能性)。sql-migrate は同時実行の排他を提供しない
+* Bad, because GORM は抽象化が厚く、`json.RawMessage`(jsonb)や `INSERT ... SELECT`・`DISTINCT ON` などは生 SQL(`Raw`)で書いている
 
 ### Confirmation
 

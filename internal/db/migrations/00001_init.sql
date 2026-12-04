@@ -1,4 +1,4 @@
--- +goose Up
+-- +migrate Up
 -- 論理モデル: docs/requirements/03-specification.md §5。個人利用のため users テーブルは持たない(ADR-0009)。
 -- ID は gen_random_uuid()(Postgres 13 以降の組み込み関数)。
 
@@ -69,7 +69,7 @@ CREATE TABLE recordings (
 );
 CREATE INDEX recordings_expires_at_idx ON recordings (expires_at);
 
--- +goose Down
+-- +migrate Down
 DROP TABLE recordings;
 DROP TABLE evaluations;
 DROP TABLE transcript_turns;

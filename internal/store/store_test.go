@@ -19,12 +19,12 @@ func setup(t *testing.T) (context.Context, *store.Store) {
 	if err := db.Migrate(ctx, url); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Open(ctx, db.Config{URL: url, MaxConns: 2})
+	g, err := db.Open(ctx, db.Config{URL: url, MaxConns: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
-	return ctx, store.New(pool)
+	t.Cleanup(func() { _ = db.Close(g) })
+	return ctx, store.New(g)
 }
 
 func TestProfileCRUD(t *testing.T) {

@@ -41,7 +41,7 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 
 ## データベース(Neon Postgres)
 
-接続・マイグレーション方針は [ADR-0011](docs/adr/0011-neon-connection-and-migrations.md)(proposed)。スキーマは `internal/db/migrations/`、リポジトリ層は `internal/store`。
+接続・マイグレーション方針は [ADR-0011](docs/adr/0011-neon-connection-and-migrations.md)(proposed)。ORM は GORM、マイグレーションは sql-migrate。スキーマは `internal/db/migrations/`(`-- +migrate Up/Down`)、リポジトリ層は `internal/store`。
 
 ### ローカル(docker)
 

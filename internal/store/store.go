@@ -1,4 +1,4 @@
-// Package store は Neon(Postgres)上のリポジトリ層。スキーマは internal/db/migrations。
+// Package store は Neon(Postgres)上のリポジトリ層(GORM)。スキーマは internal/db/migrations(sql-migrate)。
 // 個人情報(プロフィール・文字起こし本文)を含む値をログやエラーに出さないこと(NF-9)。
 package store
 
@@ -8,57 +8,43 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
+	"gorm.io/gorm"
 )
 
-// DBTX は *pgxpool.Pool と pgx.Tx の共通部分。
-type DBTX interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
+// Store は全リポジトリへの入口。db は *gorm.DB(トランザクション内なら tx)。
+type Store struct{ db *gorm.DB }
 
-// Store は全リポジトリへの入口。
-type Store struct{ db DBTX }
-
-func New(db DBTX) *Store { return &Store{db: db} }
+func New(db *gorm.DB) *Store { return &Store{db: db} }
 
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("conflict")
 )
 
+// mapErr は GORM のエラーをこのパッケージのエラーに変換する(TranslateError 有効が前提)。
 func mapErr(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		return ErrNotFound
-	}
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "23505" { // unique_violation
+	case errors.Is(err, gorm.ErrDuplicatedKey):
 		return ErrConflict
 	}
 	return err
 }
 
-// ---- Profile ----
+func (s *Store) q(ctx context.Context) *gorm.DB { return s.db.WithContext(ctx) }
 
-type Profile struct {
-	ID          string          `json:"id"`
-	WorkHistory json.RawMessage `json:"workHistory"`
-	Skills      json.RawMessage `json:"skills"`
-	Education   json.RawMessage `json:"education"`
-	Target      json.RawMessage `json:"target"`
-	SelfPR      string          `json:"selfPr"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
-}
-
-const profileCols = `id, work_history, skills, education, target, self_pr, created_at, updated_at`
-
-func scanProfile(r pgx.Row) (Profile, error) {
-	var p Profile
-	err := r.Scan(&p.ID, &p.WorkHistory, &p.Skills, &p.Education, &p.Target, &p.SelfPR, &p.CreatedAt, &p.UpdatedAt)
-	return p, mapErr(err)
+// requireAffected は削除・更新が 1 行以上に効いたことを確認する。
+func requireAffected(res *gorm.DB) error {
+	if res.Error != nil {
+		return mapErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func orDefault(v json.RawMessage, d string) json.RawMessage {
@@ -68,274 +54,256 @@ func orDefault(v json.RawMessage, d string) json.RawMessage {
 	return v
 }
 
+// 注: テーブルは sql-migrate で作る。GORM の AutoMigrate は使わない。
+// DB 側で埋める列(id / 日時)は `default:` を付け、ゼロ値のとき INSERT から外して RETURNING で受け取る。
+
+// ---- Profile ----
+
+type Profile struct {
+	ID          string          `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
+	WorkHistory json.RawMessage `json:"workHistory"`
+	Skills      json.RawMessage `json:"skills"`
+	Education   json.RawMessage `json:"education"`
+	Target      json.RawMessage `json:"target"`
+	SelfPR      string          `json:"selfPr" gorm:"column:self_pr"`
+	CreatedAt   time.Time       `json:"createdAt" gorm:"default:now();autoCreateTime:false"`
+	UpdatedAt   time.Time       `json:"updatedAt" gorm:"default:now();autoUpdateTime:false"`
+}
+
+func (Profile) TableName() string { return "profiles" }
+
 func (s *Store) CreateProfile(ctx context.Context, p Profile) (Profile, error) {
-	return scanProfile(s.db.QueryRow(ctx,
-		`INSERT INTO profiles (work_history, skills, education, target, self_pr)
-		 VALUES ($1, $2, $3, $4, $5) RETURNING `+profileCols,
-		orDefault(p.WorkHistory, "[]"), orDefault(p.Skills, "[]"), orDefault(p.Education, "[]"),
-		orDefault(p.Target, "{}"), p.SelfPR))
+	row := Profile{
+		WorkHistory: orDefault(p.WorkHistory, "[]"), Skills: orDefault(p.Skills, "[]"),
+		Education: orDefault(p.Education, "[]"), Target: orDefault(p.Target, "{}"), SelfPR: p.SelfPR,
+	}
+	if err := s.q(ctx).Create(&row).Error; err != nil {
+		return Profile{}, mapErr(err)
+	}
+	return row, nil
 }
 
 func (s *Store) GetProfile(ctx context.Context, id string) (Profile, error) {
-	return scanProfile(s.db.QueryRow(ctx, `SELECT `+profileCols+` FROM profiles WHERE id = $1`, id))
+	var p Profile
+	err := s.q(ctx).Take(&p, "id = ?", id).Error
+	return p, mapErr(err)
 }
 
 func (s *Store) UpdateProfile(ctx context.Context, p Profile) (Profile, error) {
-	return scanProfile(s.db.QueryRow(ctx,
-		`UPDATE profiles SET work_history=$2, skills=$3, education=$4, target=$5, self_pr=$6, updated_at=now()
-		 WHERE id=$1 RETURNING `+profileCols,
-		p.ID, orDefault(p.WorkHistory, "[]"), orDefault(p.Skills, "[]"), orDefault(p.Education, "[]"),
-		orDefault(p.Target, "{}"), p.SelfPR))
+	var out []Profile
+	res := s.q(ctx).Raw(
+		`UPDATE profiles SET work_history=?, skills=?, education=?, target=?, self_pr=?, updated_at=now()
+		 WHERE id=? RETURNING *`,
+		orDefault(p.WorkHistory, "[]"), orDefault(p.Skills, "[]"), orDefault(p.Education, "[]"),
+		orDefault(p.Target, "{}"), p.SelfPR, p.ID).Scan(&out)
+	if res.Error != nil {
+		return Profile{}, mapErr(res.Error)
+	}
+	if len(out) == 0 {
+		return Profile{}, ErrNotFound
+	}
+	return out[0], nil
 }
 
 // DeleteProfile はプロフィールを削除する。sessions.profile_id は NULL になる(スナップショットは残る)。
 func (s *Store) DeleteProfile(ctx context.Context, id string) error {
-	return requireAffected(s.db.Exec(ctx, `DELETE FROM profiles WHERE id = $1`, id))
-}
-
-func requireAffected(tag pgconn.CommandTag, err error) error {
-	if err != nil {
-		return mapErr(err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return requireAffected(s.q(ctx).Delete(&Profile{}, "id = ?", id))
 }
 
 // ---- Skill ----
 
 type Skill struct {
-	ID        string    `json:"id"`
+	ID        string    `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
 	Slug      string    `json:"slug"`
 	Version   int       `json:"version"`
 	Kind      string    `json:"kind"` // standard | custom
 	Name      string    `json:"name"`
 	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"createdAt"`
+	CreatedAt time.Time `json:"createdAt" gorm:"default:now();autoCreateTime:false"`
 }
 
-const skillCols = `id, slug, version, kind, name, body, created_at`
-
-func scanSkill(r pgx.Row) (Skill, error) {
-	var k Skill
-	err := r.Scan(&k.ID, &k.Slug, &k.Version, &k.Kind, &k.Name, &k.Body, &k.CreatedAt)
-	return k, mapErr(err)
-}
+func (Skill) TableName() string { return "skills" }
 
 // CreateSkillVersion は slug の次のバージョンを追加する(最初は 1)。
 // 同時実行で番号が衝突した場合は ErrConflict。
 func (s *Store) CreateSkillVersion(ctx context.Context, slug, kind, name, body string) (Skill, error) {
-	return scanSkill(s.db.QueryRow(ctx,
+	var out []Skill
+	res := s.q(ctx).Raw(
 		`INSERT INTO skills (slug, version, kind, name, body)
-		 SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4 FROM skills WHERE slug = $1
-		 RETURNING `+skillCols, slug, kind, name, body))
+		 SELECT @slug, COALESCE(MAX(version), 0) + 1, @kind, @name, @body FROM skills WHERE slug = @slug
+		 RETURNING *`,
+		map[string]any{"slug": slug, "kind": kind, "name": name, "body": body}).Scan(&out)
+	if res.Error != nil {
+		return Skill{}, mapErr(res.Error)
+	}
+	if len(out) == 0 {
+		return Skill{}, ErrNotFound
+	}
+	return out[0], nil
 }
 
 func (s *Store) GetSkill(ctx context.Context, id string) (Skill, error) {
-	return scanSkill(s.db.QueryRow(ctx, `SELECT `+skillCols+` FROM skills WHERE id = $1`, id))
+	var k Skill
+	err := s.q(ctx).Take(&k, "id = ?", id).Error
+	return k, mapErr(err)
 }
 
 func (s *Store) GetLatestSkill(ctx context.Context, slug string) (Skill, error) {
-	return scanSkill(s.db.QueryRow(ctx,
-		`SELECT `+skillCols+` FROM skills WHERE slug = $1 ORDER BY version DESC LIMIT 1`, slug))
+	var k Skill
+	err := s.q(ctx).Where("slug = ?", slug).Order("version DESC").Take(&k).Error
+	return k, mapErr(err)
 }
 
 // ListLatestSkills は slug ごとの最新バージョンを slug 順で返す。
 func (s *Store) ListLatestSkills(ctx context.Context) ([]Skill, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT DISTINCT ON (slug) `+skillCols+` FROM skills ORDER BY slug, version DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Skill
-	for rows.Next() {
-		k, err := scanSkill(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, k)
-	}
-	return out, rows.Err()
+	err := s.q(ctx).Raw(`SELECT DISTINCT ON (slug) * FROM skills ORDER BY slug, version DESC`).Scan(&out).Error
+	return out, err
 }
 
 // ---- Session ----
 
 type Session struct {
-	ID              string          `json:"id"`
+	ID              string          `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
 	SkillID         string          `json:"skillId"`
 	ProfileID       *string         `json:"profileId"`
 	ProfileSnapshot json.RawMessage `json:"profileSnapshot"`
 	Model           string          `json:"model"`
-	Status          string          `json:"status"` // active | completed | aborted
-	StartedAt       time.Time       `json:"startedAt"`
+	Status          string          `json:"status" gorm:"default:active"` // active | completed | aborted
+	StartedAt       time.Time       `json:"startedAt" gorm:"default:now();autoCreateTime:false"`
 	EndedAt         *time.Time      `json:"endedAt"`
 }
 
-const sessionCols = `id, skill_id, profile_id, profile_snapshot, model, status, started_at, ended_at`
+func (Session) TableName() string { return "sessions" }
 
-func scanSession(r pgx.Row) (Session, error) {
-	var x Session
-	err := r.Scan(&x.ID, &x.SkillID, &x.ProfileID, &x.ProfileSnapshot, &x.Model, &x.Status, &x.StartedAt, &x.EndedAt)
-	return x, mapErr(err)
-}
-
-// CreateSession はセッションを開始する。snapshot が nil なら NULL(参照のみ)。
+// CreateSession はセッションを開始する。snapshot が空なら NULL(参照のみ)。
 func (s *Store) CreateSession(ctx context.Context, skillID string, profileID *string, snapshot json.RawMessage, model string) (Session, error) {
-	var snap any
+	row := Session{SkillID: skillID, ProfileID: profileID, Model: model}
 	if len(snapshot) > 0 {
-		snap = snapshot
+		row.ProfileSnapshot = snapshot
 	}
-	return scanSession(s.db.QueryRow(ctx,
-		`INSERT INTO sessions (skill_id, profile_id, profile_snapshot, model)
-		 VALUES ($1, $2, $3, $4) RETURNING `+sessionCols, skillID, profileID, snap, model))
+	if err := s.q(ctx).Create(&row).Error; err != nil {
+		return Session{}, mapErr(err)
+	}
+	return row, nil
 }
 
 func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
-	return scanSession(s.db.QueryRow(ctx, `SELECT `+sessionCols+` FROM sessions WHERE id = $1`, id))
+	var x Session
+	err := s.q(ctx).Take(&x, "id = ?", id).Error
+	return x, mapErr(err)
 }
 
 // FinishSession は active のセッションを completed / aborted にする。
 func (s *Store) FinishSession(ctx context.Context, id, status string) (Session, error) {
-	return scanSession(s.db.QueryRow(ctx,
-		`UPDATE sessions SET status=$2, ended_at=now() WHERE id=$1 AND status='active'
-		 RETURNING `+sessionCols, id, status))
+	var out []Session
+	res := s.q(ctx).Raw(
+		`UPDATE sessions SET status=?, ended_at=now() WHERE id=? AND status='active' RETURNING *`,
+		status, id).Scan(&out)
+	if res.Error != nil {
+		return Session{}, mapErr(res.Error)
+	}
+	if len(out) == 0 {
+		return Session{}, ErrNotFound
+	}
+	return out[0], nil
 }
 
 func (s *Store) ListSessions(ctx context.Context, limit int) ([]Session, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT `+sessionCols+` FROM sessions ORDER BY started_at DESC LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Session
-	for rows.Next() {
-		x, err := scanSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	err := s.q(ctx).Order("started_at DESC").Limit(limit).Find(&out).Error
+	return out, err
 }
 
 // DeleteSession はセッションと、紐づく文字起こし・評価・録音メタデータを削除する(CASCADE)。
 // R2 上の録音オブジェクトは別途削除が必要。
 func (s *Store) DeleteSession(ctx context.Context, id string) error {
-	return requireAffected(s.db.Exec(ctx, `DELETE FROM sessions WHERE id = $1`, id))
+	return requireAffected(s.q(ctx).Delete(&Session{}, "id = ?", id))
 }
 
 // ---- TranscriptTurn ----
 
 type TranscriptTurn struct {
-	ID        int64     `json:"id"`
+	ID        int64     `json:"id" gorm:"primaryKey;autoIncrement"`
 	SessionID string    `json:"sessionId"`
 	Seq       int       `json:"seq"`
 	Speaker   string    `json:"speaker"` // interviewer | candidate
 	Text      string    `json:"text"`
-	SpokenAt  time.Time `json:"spokenAt"`
+	SpokenAt  time.Time `json:"spokenAt" gorm:"default:now();autoCreateTime:false"`
 }
+
+func (TranscriptTurn) TableName() string { return "transcript_turns" }
 
 // AppendTurn は発話を追加する。同じ (session, seq) の重複は ErrConflict。
 func (s *Store) AppendTurn(ctx context.Context, sessionID string, seq int, speaker, text string) (TranscriptTurn, error) {
-	var t TranscriptTurn
-	err := s.db.QueryRow(ctx,
-		`INSERT INTO transcript_turns (session_id, seq, speaker, text) VALUES ($1,$2,$3,$4)
-		 RETURNING id, session_id, seq, speaker, text, spoken_at`, sessionID, seq, speaker, text).
-		Scan(&t.ID, &t.SessionID, &t.Seq, &t.Speaker, &t.Text, &t.SpokenAt)
-	return t, mapErr(err)
+	row := TranscriptTurn{SessionID: sessionID, Seq: seq, Speaker: speaker, Text: text}
+	if err := s.q(ctx).Create(&row).Error; err != nil {
+		return TranscriptTurn{}, mapErr(err)
+	}
+	return row, nil
 }
 
 func (s *Store) ListTurns(ctx context.Context, sessionID string) ([]TranscriptTurn, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT id, session_id, seq, speaker, text, spoken_at FROM transcript_turns
-		 WHERE session_id = $1 ORDER BY seq`, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []TranscriptTurn
-	for rows.Next() {
-		var t TranscriptTurn
-		if err := rows.Scan(&t.ID, &t.SessionID, &t.Seq, &t.Speaker, &t.Text, &t.SpokenAt); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	err := s.q(ctx).Where("session_id = ?", sessionID).Order("seq").Find(&out).Error
+	return out, err
 }
 
 // ---- Evaluation ----
 
 type Evaluation struct {
-	ID        string          `json:"id"`
+	ID        string          `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
 	SessionID string          `json:"sessionId"`
 	Scores    json.RawMessage `json:"scores"`
 	Summary   string          `json:"summary"`
 	Method    string          `json:"method"`
-	CreatedAt time.Time       `json:"createdAt"`
+	CreatedAt time.Time       `json:"createdAt" gorm:"default:now();autoCreateTime:false"`
 }
 
+func (Evaluation) TableName() string { return "evaluations" }
+
 func (s *Store) CreateEvaluation(ctx context.Context, e Evaluation) (Evaluation, error) {
-	err := s.db.QueryRow(ctx,
-		`INSERT INTO evaluations (session_id, scores, summary, method) VALUES ($1,$2,$3,$4)
-		 RETURNING id, session_id, scores, summary, method, created_at`,
-		e.SessionID, orDefault(e.Scores, "[]"), e.Summary, e.Method).
-		Scan(&e.ID, &e.SessionID, &e.Scores, &e.Summary, &e.Method, &e.CreatedAt)
-	return e, mapErr(err)
+	row := Evaluation{SessionID: e.SessionID, Scores: orDefault(e.Scores, "[]"), Summary: e.Summary, Method: e.Method}
+	if err := s.q(ctx).Create(&row).Error; err != nil {
+		return Evaluation{}, mapErr(err)
+	}
+	return row, nil
 }
 
 // LatestEvaluation はセッションの最新の評価を返す。
 func (s *Store) LatestEvaluation(ctx context.Context, sessionID string) (Evaluation, error) {
 	var e Evaluation
-	err := s.db.QueryRow(ctx,
-		`SELECT id, session_id, scores, summary, method, created_at FROM evaluations
-		 WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, sessionID).
-		Scan(&e.ID, &e.SessionID, &e.Scores, &e.Summary, &e.Method, &e.CreatedAt)
+	err := s.q(ctx).Where("session_id = ?", sessionID).Order("created_at DESC, id DESC").Take(&e).Error
 	return e, mapErr(err)
 }
 
 // ---- Recording ----
 
 type Recording struct {
-	ID        string    `json:"id"`
+	ID        string    `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
 	SessionID string    `json:"sessionId"`
 	ObjectKey string    `json:"objectKey"`
 	ExpiresAt time.Time `json:"expiresAt"`
-	CreatedAt time.Time `json:"createdAt"`
+	CreatedAt time.Time `json:"createdAt" gorm:"default:now();autoCreateTime:false"`
 }
 
+func (Recording) TableName() string { return "recordings" }
+
 func (s *Store) CreateRecording(ctx context.Context, sessionID, objectKey string, expiresAt time.Time) (Recording, error) {
-	var r Recording
-	err := s.db.QueryRow(ctx,
-		`INSERT INTO recordings (session_id, object_key, expires_at) VALUES ($1,$2,$3)
-		 RETURNING id, session_id, object_key, expires_at, created_at`, sessionID, objectKey, expiresAt).
-		Scan(&r.ID, &r.SessionID, &r.ObjectKey, &r.ExpiresAt, &r.CreatedAt)
-	return r, mapErr(err)
+	row := Recording{SessionID: sessionID, ObjectKey: objectKey, ExpiresAt: expiresAt}
+	if err := s.q(ctx).Create(&row).Error; err != nil {
+		return Recording{}, mapErr(err)
+	}
+	return row, nil
 }
 
 // ListExpiredRecordings は保存期限を過ぎた録音を返す(R2 のオブジェクト削除に使う)。
 func (s *Store) ListExpiredRecordings(ctx context.Context, now time.Time) ([]Recording, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT id, session_id, object_key, expires_at, created_at FROM recordings
-		 WHERE expires_at <= $1 ORDER BY expires_at`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Recording
-	for rows.Next() {
-		var r Recording
-		if err := rows.Scan(&r.ID, &r.SessionID, &r.ObjectKey, &r.ExpiresAt, &r.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	err := s.q(ctx).Where("expires_at <= ?", now).Order("expires_at").Find(&out).Error
+	return out, err
 }
 
 func (s *Store) DeleteRecording(ctx context.Context, id string) error {
-	return requireAffected(s.db.Exec(ctx, `DELETE FROM recordings WHERE id = $1`, id))
+	return requireAffected(s.q(ctx).Delete(&Recording{}, "id = ?", id))
 }

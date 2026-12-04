@@ -17,7 +17,7 @@
 | [0008](0008-model-selection.md) | 使用モデル: gemini-4-neon(オーナー指定)の位置づけと Live 用モデル | proposed | 2026-12-03 |
 | [0009](0009-personal-use-scope.md) | 個人利用を前提とし、マルチユーザー・共有・課金プランを対象外とする | accepted | 2026-12-03 |
 | [0010](0010-infrastructure-vercel-marketplace-db-r2.md) | インフラは Vercel + Neon(Vercel Marketplace)+ Cloudflare R2 とする(0007 を置き換え) | accepted | 2026-12-03 |
-| [0011](0011-neon-connection-and-migrations.md) | Neon への接続は pgx + pooled 接続、マイグレーションは goose(direct 接続)とする | proposed | 2026-12-04 |
+| [0011](0011-neon-connection-and-migrations.md) | Neon への接続は GORM(pgx)+ pooled 接続、マイグレーションは sql-migrate(direct 接続)とする | proposed | 2026-12-04 |
 | [0012](0012-personal-data-retention-and-snapshot.md) | 個人情報の保護・保存期間・削除手順と Profile スナップショットの方針案 | proposed | 2026-12-04 |
 
 ステータス: `proposed`(提案中・オーナー未確認)/ `accepted` / `rejected` / `deprecated` / `superseded by ADR-NNNN`。
