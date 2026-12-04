@@ -87,3 +87,5 @@ Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関�
 - 製品としての Gemini Live(API ではなく製品概要): <https://gemini.google/overview/gemini-live/>
 
 外部仕様(特にモデル名・制限・料金)は変わりやすいため、実装前に再確認すること。
+
+Vercel では `vercel.json` の `buildCommand`(`scripts/vercel-build.sh`)が Go を取得して PATH に通してから `next build` する(ビルドイメージに Go が無いため)。
