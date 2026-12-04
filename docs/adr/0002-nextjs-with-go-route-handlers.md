@@ -77,3 +77,7 @@ PoC Issue は不要とされたため、初期実装の最初のステップで�
 
 * <https://nextjs.org/blog/next-16-5>(Go Route Handlers)。詳細は同記事から案内されている「Native Languages in Next.js」を要確認。
 * Go から Gemini のエフェメラルトークンを発行する方法(公式 SDK の有無、REST `POST /v1beta/auth_tokens` の直接呼び出し)は [ADR-0005](0005-live-api-connection-and-auth.md) 参照。
+
+## 追記(2026-12-04)
+
+Vercel の `next build` で `experimental.goRoutes` が `Go not found on PATH` により失敗した(ビルドイメージに Go が無い)。対処として `vercel.json` の `buildCommand` から `scripts/vercel-build.sh` を実行し、`go.mod` の版の Go を go.dev から取得(sha256 検証)して PATH に通してから `next build` する。Vercel 上でのビルド成功と、`route.go` のバイナリが Vercel の実行環境で動くかは未検証で、デプロイ結果で確認する。動かない場合は Vercel Go Runtime(`api/*.go`)への移行を検討する。
