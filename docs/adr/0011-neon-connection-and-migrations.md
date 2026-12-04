@@ -58,7 +58,8 @@ informed:
   * 注意: goose の Provider と違い、sql-migrate が複数プロセスの同時実行を排他する仕組みは確認できていない。マイグレーションは手動・単一実行(`pnpm db:migrate`)とする。
   * Atlas は宣言的で強力だが、外部 CLI/サービスへの依存が増え、個人利用の規模には過剰。GORM の `AutoMigrate` は変更履歴・ロールバックが残らないため不採用。
 * マイグレーションは **direct 接続**で実行する(DDL を使うため。公式もマイグレーションには direct を推奨)。
-* 適用は手動(`pnpm db:migrate`)。デプロイ時の自動適用(Vercel のビルド時など)は、ビルド環境から DB へ到達できるか・本番を壊さないか未確認のため**採用しない**(未解決)。
+* 適用は手動実行の GitHub Actions(`.github/workflows/migrate.yml`、`workflow_dispatch`。Secrets の `DATABASE_URL_UNPOOLED` を使用)。ローカルからは `pnpm db:migrate`。Vercel のビルド時には適用しない(Production と Preview が同じ DB を共有しており、Preview ビルドのたびに本番 DB が変わるため)。
+* デプロイ時の自動適用(Vercel のビルド時など)は、ビルド環境から DB へ到達できるか・本番を壊さないか未確認のため**採用しない**(未解決)。
 * ローカル開発は docker の Postgres、または Neon の開発用ブランチ(README 参照)。CI は GitHub Actions の service container。
 
 ### 未解決(推測で確定しない)
