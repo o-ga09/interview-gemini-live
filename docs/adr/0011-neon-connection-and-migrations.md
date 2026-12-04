@@ -60,7 +60,9 @@ informed:
 * マイグレーションは **direct 接続**で実行する(DDL を使うため。公式もマイグレーションには direct を推奨)。
 * 適用は **Vercel のビルド時**(Production / Preview 共通)に `scripts/vercel-build.sh` が `go run ./cmd/migrate` を実行して行う(オーナー決定)。接続先は Vercel の環境変数 `DATABASE_URL_UNPOOLED`(Neon 連携が設定済み)。ローカルからは `pnpm db:migrate`。
   * 失敗するとビルドが止まるため、スキーマが古いままコードがデプロイされるのを防げる。
-  * 注意: Production と Preview が**同じ DB を共有している間**は、Preview ビルド(未マージのブランチ)のマイグレーションも本番相当の DB に適用される。Preview ごとに DB を分ける(Neon のブランチ化)まで、この状態が続く。分離を強く推奨する。
+  * Preview は Neon の **Preview ブランチ**(`preview/<git ブランチ名>`、デフォルトの `main` から作成)に分離されている。Vercel の Neon 連携の「Create database branch for deployment」で Preview が有効で、ブランチ固有の接続情報はデプロイ時に注入される(Vercel の環境変数画面には表示されない)。そのため Preview ビルドのマイグレーションは Production(`main` ブランチ)に影響しない。2026-12-04 に Neon コンソールで `preview/feat/db-neon` へのテーブル作成と、`main` の `public` が空であることを確認した。
+  * Preview ブランチは `main` から作られるため、Preview ビルドでは `main` のスキーマを起点に毎回マイグレーションが適用される。Production への初回適用は、main での最初の Production ビルドで行われる。
+  * Preview ブランチは Vercel のデプロイが削除されるまで残る(既定の保持期間は 6 か月)。無料枠の容量・コンピュート上限に注意し、不要なブランチは掃除する。
   * 留意: ビルドが migrate の後で失敗すると DB だけ先に進む。マイグレーションは後方互換(列追加→切替→削除の段階分け)で書く。ビルドが同時に走ると sql-migrate は排他しないため競合しうる(個人利用では稀と見ている)。
 * ローカル開発は docker の Postgres、または Neon の開発用ブランチ(README 参照)。CI は GitHub Actions の service container。
 
