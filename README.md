@@ -13,8 +13,8 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 
 | 領域 | 採用(案) | 備考 |
 |---|---|---|
-| フレームワーク | Next.js 16.5 | Go Route Handlers は**実験的機能**([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md)) |
-| Route Handler | Go(`route.go`) | Go 1.27.4(Next.js の要件は 1.24 以上)、Turbopack 前提 |
+| フレームワーク | Next.js 16.5 | Go は Vercel Go Runtime(`api/*.go`)で配信([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md) 追記参照) |
+| API | Go(`api/*.go`、`package handler` / `func Handler`) | Go 1.27.4(`go.mod` で固定) |
 | リアルタイム音声 | Gemini Live API | [ADR-0003](docs/adr/0003-gemini-live-api.md)、接続・認証方式は [ADR-0005](docs/adr/0005-live-api-connection-and-auth.md)(proposed) |
 | チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
 | スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
@@ -23,7 +23,7 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 
 ## 開発手順
 
-前提: Node.js 20.9 以上、pnpm、**Go 1.27.4**(Next.js 16.5 の最低要件は 1.24。プロジェクトは `go.mod` で 1.27.4 に固定)(`route.go` のコンパイルに必要。無いと `next dev` / `next build` が Go ルートを処理できない)。
+前提: Node.js 20.9 以上、pnpm、**Go 1.27.4**(Next.js 16.5 の最低要件は 1.24。プロジェクトは `go.mod` で 1.27.4 に固定)(`go test` に必要。本番の Go ビルドは Vercel の Go Runtime が行う)。
 
 ```bash
 pnpm install
@@ -61,7 +61,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 2. コンソールの Connect で **pooled**(ホスト名に `-pooler`)の接続文字列を `DATABASE_URL` に、**direct**(`-pooler` なし)を `DATABASE_URL_UNPOOLED` に設定する(`.env.local` または Vercel の環境変数。コミットしない)。
 3. `pnpm db:migrate`(direct 接続を使用)。
 
-Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
+Go API は `api/*.go`(`package handler`、`func Handler(w, r)`)で、Vercel の Go Runtime がビルドする。`next.config.ts` の `experimental.goRoutes` は、Vercel のビルド環境に Go が無く `next build` が失敗するため使わない([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 
 ## ドキュメント
 

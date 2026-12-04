@@ -1,4 +1,4 @@
-package route
+package handler
 
 import (
 	"net/http"
@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-func TestGET(t *testing.T) {
+func TestHandler(t *testing.T) {
 	rec := httptest.NewRecorder()
-	GET(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	Handler(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
