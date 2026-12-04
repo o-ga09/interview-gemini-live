@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
-// Go は Vercel の Go Runtime(api/*.go)でビルドされる。
-// experimental.goRoutes はビルド環境に Go が無く失敗するため使わない。docs/adr/0002 参照
-const nextConfig: NextConfig = {};
+const nextConfig: NextConfig = {
+  experimental: {
+    // Go Route Handlers (route.go)。experimental。docs/adr/0002 参照
+    goRoutes: true,
+  },
+};
 
 export default nextConfig;
