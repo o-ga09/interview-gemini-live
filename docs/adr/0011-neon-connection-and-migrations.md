@@ -55,11 +55,12 @@ informed:
 * ツールは **sql-migrate**(`github.com/rubenv/sql-migrate`、オーナー決定)。
   * Go のライブラリとして使え、SQL ファイル(`-- +migrate Up` / `-- +migrate Down`)を `embed` してバイナリ/テストに同梱できる(CLI のインストール不要。`go run ./cmd/migrate`)。
   * 適用済みの記録は `gorp_migrations` テーブルに残る。
-  * 注意: goose の Provider と違い、sql-migrate が複数プロセスの同時実行を排他する仕組みは確認できていない。マイグレーションは手動・単一実行(`pnpm db:migrate`)とする。
+  * 注意: goose の Provider と違い、sql-migrate が複数プロセスの同時実行を排他する仕組みは確認できていない。マイグレーションは Actions の `concurrency` で直列化した単一実行とする。
   * Atlas は宣言的で強力だが、外部 CLI/サービスへの依存が増え、個人利用の規模には過剰。GORM の `AutoMigrate` は変更履歴・ロールバックが残らないため不採用。
 * マイグレーションは **direct 接続**で実行する(DDL を使うため。公式もマイグレーションには direct を推奨)。
-* 適用は手動実行の GitHub Actions(`.github/workflows/migrate.yml`、`workflow_dispatch`。Secrets の `DATABASE_URL_UNPOOLED` を使用)。ローカルからは `pnpm db:migrate`。Vercel のビルド時には適用しない(Production と Preview が同じ DB を共有しており、Preview ビルドのたびに本番 DB が変わるため)。
-* デプロイ時の自動適用(Vercel のビルド時など)は、ビルド環境から DB へ到達できるか・本番を壊さないか未確認のため**採用しない**(未解決)。
+* 適用は **main へのマージ時に GitHub Actions**(`.github/workflows/migrate.yml`、`push` to main、`internal/db/**` 等の変更時のみ。Secrets の `DATABASE_URL_UNPOOLED` を使用)で自動実行する(オーナー決定)。再実行用に `workflow_dispatch` も残す。`concurrency` で直列化する(sql-migrate は同時実行を排他しないため)。ローカルからは `pnpm db:migrate`。
+* Vercel のビルド時には適用しない。
+* 留意: 適用はマージ後でデプロイと別ジョブのため、マイグレーションは後方互換(列追加→切替→削除の段階分け)で書く。失敗時は Actions の失敗として表れる。Production と Preview が同じ DB を共有している間は、main マージで Preview の DB も変わる。
 * ローカル開発は docker の Postgres、または Neon の開発用ブランチ(README 参照)。CI は GitHub Actions の service container。
 
 ### 未解決(推測で確定しない)
@@ -75,7 +76,7 @@ informed:
 * Good, because TLS 無しの設定ミスを起動時に検出できる
 * Good, because マイグレーションが SQL ファイルとして履歴に残り、テストで up/down/up を検証できる
 * Bad, because 名前付き prepared statement を使わないため、同一クエリの再 Parse コストがある(小規模では無視できる見込み)
-* Bad, because マイグレーションは手動運用(適用忘れの可能性)。sql-migrate は同時実行の排他を提供しない
+* Bad, because マージ後に自動適用されるため、後方互換でないマイグレーションは旧コードを壊しうる。sql-migrate は同時実行の排他を提供しない
 * Bad, because GORM は抽象化が厚く、`json.RawMessage`(jsonb)や `INSERT ... SELECT`・`DISTINCT ON` などは生 SQL(`Raw`)で書いている
 
 ### Confirmation

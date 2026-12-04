@@ -1,8 +1,16 @@
 name: Migrate DB
 
-# 手動実行のみ(Actions タブ → Migrate DB → Run workflow)。
-# Production と Preview が同じ Neon DB を共有しているため、ビルド時の自動適用はしない(docs/adr/0011)。
+# main へのマージ(push)時に、マイグレーション関連の変更があれば Neon に適用する。
+# 再実行用に workflow_dispatch も残す。concurrency で直列化する(sql-migrate は同時実行を排他しないため)。
 on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/db/**"
+      - "cmd/migrate/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
 permissions:
