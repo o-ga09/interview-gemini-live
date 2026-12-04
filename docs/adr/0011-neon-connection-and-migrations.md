@@ -1,0 +1,83 @@
+---
+status: "proposed"
+date: 2026-12-04
+decision-makers: o-ga09
+consulted:
+informed:
+---
+
+# Neon への接続は pgx + Neon の pooled 接続(小さなクライアントプール)、マイグレーションは goose(direct 接続)とする
+
+## Context and Problem Statement
+
+[ADR-0010](0010-infrastructure-vercel-marketplace-db-r2.md) で DB は Neon(Postgres)に決まった。Go(Route Handlers、[ADR-0002](0002-nextjs-with-go-route-handlers.md))から、Vercel Functions のようにインスタンス数が増減する環境で、接続数を枯渇させず・TLS で・秘密を漏らさずに接続する方式と、スキーマ変更(マイグレーション)の管理方法を決める。[Issue #6](https://github.com/o-ga09/interview-gemini-live/issues/6)。
+
+## Decision Drivers
+
+* Neon 公式の指針(serverless 向けの接続プーリング): アプリは pooled(`-pooler`)接続、マイグレーションは direct 接続
+* サーバーレスでは「接続数 = 同時インスタンス数 × クライアントプールサイズ」になるため、プールは小さくする
+* 個人利用([ADR-0009](0009-personal-use-scope.md))で運用負荷を小さくしたい
+* Go のみで完結し、ローカル・CI・Vercel のどこでも同じ手順で動くこと
+* 接続文字列(パスワード入り)をログ・エラーに出さない(NF-9)
+
+## Considered Options
+
+接続:
+
+* pgx v5 + `pgxpool`(TCP)+ Neon の pooled 接続【案】
+* Neon の serverless driver(HTTP/WebSocket)。公式 docs では JavaScript 向けとして案内されており、Go からの利用は未確認のため見送り
+* direct 接続のみ(プーラーなし)
+
+マイグレーション:
+
+* goose【案】
+* golang-migrate
+* Atlas
+* ORM 付属(GORM AutoMigrate 等)
+
+## Decision Outcome
+
+### 接続
+
+* ドライバは **pgx v5**。アプリ用は `pgxpool`、マイグレーション用は `pgx/stdlib`(`database/sql`)。
+* アプリ実行時は **pooled 接続**(環境変数 `DATABASE_URL`、ホスト名に `-pooler`)。Neon 公式は PgBouncer(transaction mode、最大 10,000 クライアント接続)で、serverless / connection-per-request には pooled を使うよう案内している([Connection pooling](https://neon.com/docs/connect/connection-pooling)、[Serverless connection pooling](https://neon.com/docs/guides/serverless-connection-pooling))。
+* **クライアント側プールは小さく**(既定 `MaxConns=2`、`DATABASE_MAX_CONNS` で変更)。公式は serverless で 1〜2 を推奨。プールはプロセスのグローバルに 1 つだけ持ち、リクエストごとに作らない。Vercel Fluid Compute のように 1 インスタンスが複数リクエストを処理する環境ではプールの共有が有効、とも公式に記載がある。
+* 関数の凍結中はアイドル接続を閉じるタイマーが止まる(公式の「container suspension」の記述)ため、`MaxConnIdleTime=30s`・`MaxConnLifetime=5m` と短くし、`MinConns=0` とする。
+* PgBouncer の transaction mode ではセッション状態(`SET`、一時テーブル、SQL レベルの `PREPARE`)が使えない。pgx の既定は名前付き prepared statement のキャッシュだが、プーラーのバージョン依存を避けるため `QueryExecModeCacheDescribe`(名前付き statement を使わない)にしている。
+* **TLS 必須**: ローカル以外のホストでは `sslmode=require` 以上でない接続文字列を `Open` が拒否する(平文フォールバックも拒否)。Neon 公式の接続文字列は `sslmode=require&channel_binding=require`。接続文字列の解析エラーには元の文字列(パスワード)を含めない。
+* 環境変数: `DATABASE_URL`(pooled、アプリ)、`DATABASE_URL_UNPOOLED`(direct、マイグレーション)。`.env.example` に雛形のみ記載し、実値は `.env.local` / Vercel の環境変数。Vercel Marketplace の Neon 連携がこれらの名前の変数を自動設定するかは**未確認**(要確認。異なれば名前をマッピングする)。
+
+### マイグレーション
+
+* ツールは **goose**(`github.com/pressly/goose/v3`)を採用案とする。
+  * Go のライブラリとして使え、SQL ファイルを `embed` してバイナリ/テストに同梱できる(CLI のインストール不要。`go run ./cmd/migrate`)。
+  * `Up` / `Down` が SQL ファイルで書け、リポジトリの Go 1.27.4 固定にも追加ツールなしで従える。
+  * golang-migrate も同等に使えるが、Provider API と embed の扱いが goose の方が簡潔だった。Atlas は宣言的で強力だが、外部 CLI/サービスへの依存が増え、個人利用の規模には過剰。ORM の自動マイグレーションは変更履歴・ロールバックが残らないため不採用。
+* マイグレーションは **direct 接続**で実行する(DDL・セッションロックを使うため。公式もマイグレーションには direct を推奨)。
+* 適用は手動(`pnpm db:migrate`)。デプロイ時の自動適用(Vercel のビルド時など)は、ビルド環境から DB へ到達できるか・本番を壊さないか未確認のため**採用しない**(未解決)。
+* ローカル開発は docker の Postgres、または Neon の開発用ブランチ(README 参照)。CI は GitHub Actions の service container。
+
+### 未解決(推測で確定しない)
+
+* Vercel Functions 上の Go Route Handler から実際に Neon へ接続できるか(ADR-0010 の Confirmation、Go Route Handlers の Vercel 動作が前提)。
+* Vercel Marketplace 連携が設定する環境変数名。
+* マイグレーションの自動化の要否。
+* Neon の無料枠・料金・プラン(スケールゼロからの起動遅延を含む)。
+
+### Consequences
+
+* Good, because 接続数が「インスタンス数 × 2」に抑えられ、Neon の pooler で多重化される
+* Good, because TLS 無しの設定ミスを起動時に検出できる
+* Good, because マイグレーションが SQL ファイルとして履歴に残り、テストで up/down/up を検証できる
+* Bad, because 名前付き prepared statement を使わないため、同一クエリの再 Parse コストがある(小規模では無視できる見込み)
+* Bad, because マイグレーションは手動運用(適用忘れの可能性)
+
+### Confirmation
+
+* `internal/db`・`internal/store` のテスト(マイグレーション up/down/up、リポジトリの CRUD・CASCADE・制約)が CI の Postgres service container で通ること。
+* Neon の実インスタンスへの接続確認は、オーナーが Neon プロジェクトを用意した後に実施し、結果を本 ADR に追記する。
+
+## More Information
+
+* 関連: [ADR-0010](0010-infrastructure-vercel-marketplace-db-r2.md)、[ADR-0012](0012-personal-data-retention-and-snapshot.md)
+* 出典(2026-12-04 確認): [Neon: Connection pooling](https://neon.com/docs/connect/connection-pooling)、[Neon: Serverless connection pooling](https://neon.com/docs/guides/serverless-connection-pooling)

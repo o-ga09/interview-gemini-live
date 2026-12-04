@@ -45,6 +45,8 @@ Chosen option: "Vercel + Vercel Marketplace の DB(Neon)+ Cloudflare R2", becaus
 
 **DB 製品は Neon(Postgres)に決定**(オーナー決定)。理由は、Vercel Postgres の移行先として Vercel が案内している点と、サーバーレス関数からの利用が前提の製品である点。論理モデル([03-specification.md §5](../requirements/03-specification.md))は RDB 前提で、Postgres で実装する。スキーマ・マイグレーション方針と Go からの接続(pgx 等、接続プーリング)は [Issue #6](https://github.com/o-ga09/interview-gemini-live/issues/6) で扱う。
 
+> 追記(2026-12-04): 接続方式・マイグレーション方針は [ADR-0011](0011-neon-connection-and-migrations.md)(proposed)、個人情報・保存期間・スナップショットの方針案は [ADR-0012](0012-personal-data-retention-and-snapshot.md)(proposed)に記録した。本 ADR の決定内容は変更していない。
+
 全体図は [03-specification.md §1](../requirements/03-specification.md) の mermaid 図。
 
 ### Live API 接続方式(ADR-0005)への影響

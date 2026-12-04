@@ -10,7 +10,8 @@
     "format": "oxfmt .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:go": "go test ./..."
+    "test:go": "go test ./...",
+    "db:migrate": "go run ./cmd/migrate"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.38",

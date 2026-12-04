@@ -39,6 +39,28 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 | `pnpm test:go` | Go のテスト(`go test ./...`) |
 | `pnpm build` | 本番ビルド(Go ルートのコンパイルを含む) |
 
+## データベース(Neon Postgres)
+
+接続・マイグレーション方針は [ADR-0011](docs/adr/0011-neon-connection-and-migrations.md)(proposed)。スキーマは `internal/db/migrations/`、リポジトリ層は `internal/store`。
+
+### ローカル(docker)
+
+```bash
+docker compose up -d db
+export DATABASE_URL_UNPOOLED=postgres://postgres:postgres@localhost:5432/interview?sslmode=disable
+pnpm db:migrate                       # マイグレーション適用(冪等)
+export TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/interview?sslmode=disable
+pnpm test:go                          # TEST_DATABASE_URL 未設定の DB テストはスキップされる
+```
+
+DB テストはテストごとに専用スキーマを作って後始末するため、開発用 DB と同居できる。
+
+### Neon
+
+1. Vercel Marketplace(または Neon コンソール)で Neon プロジェクトを作成する。開発用には Neon の**ブランチ**を作り、本番と分ける。
+2. コンソールの Connect で **pooled**(ホスト名に `-pooler`)の接続文字列を `DATABASE_URL` に、**direct**(`-pooler` なし)を `DATABASE_URL_UNPOOLED` に設定する(`.env.local` または Vercel の環境変数。コミットしない)。
+3. `pnpm db:migrate`(direct 接続を使用)。
+
 Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 
 ## ドキュメント
