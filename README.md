@@ -59,7 +59,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 
 1. Vercel Marketplace(または Neon コンソール)で Neon プロジェクトを作成する。開発用には Neon の**ブランチ**を作り、本番と分ける。
 2. コンソールの Connect で **pooled**(ホスト名に `-pooler`)の接続文字列を `DATABASE_URL` に、**direct**(`-pooler` なし)を `DATABASE_URL_UNPOOLED` に設定する(`.env.local` または Vercel の環境変数。コミットしない)。
-3. マイグレーションは GitHub Actions の **Migrate DB**(`.github/workflows/migrate.yml`)が、main へのマージ時(`internal/db/**` などの変更時)に自動で適用する。再実行は Actions タブから。リポジトリの Secrets に direct 接続文字列を `DATABASE_URL_UNPOOLED` として登録しておく(`gh secret set DATABASE_URL_UNPOOLED`)。Vercel のビルド時には適用しない(main へのマージ時のみ)。ローカルから適用する場合は `pnpm db:migrate`。
+3. マイグレーションは、Vercel の **Production ビルド時**に `scripts/vercel-build.sh` が自動で適用する(Vercel の環境変数 `DATABASE_URL_UNPOOLED` を使用。Preview では適用しない)。失敗するとビルドが止まる。ローカルから適用する場合は `pnpm db:migrate`。
 
 Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 

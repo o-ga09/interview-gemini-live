@@ -28,4 +28,12 @@ if ! command -v go >/dev/null 2>&1; then
 fi
 
 go version
+
+# 本番ビルドのときだけマイグレーションを適用する(Preview は Production と同じ DB を共有するため適用しない)。
+# 失敗するとビルドが止まり、スキーマが古いままコードがデプロイされるのを防ぐ。接続先は DATABASE_URL_UNPOOLED(direct)。
+if [ "${VERCEL_ENV:-}" = "production" ]; then
+  echo "Applying DB migrations"
+  go run ./cmd/migrate
+fi
+
 exec pnpm run build
