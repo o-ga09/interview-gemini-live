@@ -76,6 +76,12 @@ export function seedMockState(seed: Partial<State>) {
 }
 
 const now = () => new Date().toISOString();
+
+/** 月(YYYY-MM)は JST で区切る(Go 側の GET /api/usage と同じ) */
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const monthOf = (iso: string) =>
+  new Date(Date.parse(iso) + JST_OFFSET_MS).toISOString().slice(0, 7);
+const currentMonth = () => monthOf(now());
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 async function readJson(request: Request): Promise<Json | null> {
@@ -117,7 +123,7 @@ export const handlers = [
         sessionId: id,
         token: `v1.${id}.mock-ticket`,
         model: session.model,
-        expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
       },
       { status: 201 },
     );
@@ -316,6 +322,34 @@ export const handlers = [
     }
     state.skills.splice(idx, 1);
     return new HttpResponse(null, { status: 204 });
+  }),
+
+  // ---- usage ----
+  http.get("*/api/usage", ({ request }) => {
+    const month = new URL(request.url).searchParams.get("month") ?? currentMonth();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail("invalid_request");
+    const sessions = state.sessions
+      .filter((s) => monthOf(String(s.startedAt)) === month)
+      .map((s) => ({
+        sessionId: s.id,
+        startedAt: s.startedAt,
+        status: s.status,
+        durationSeconds: s.endedAt
+          ? Math.max(
+              0,
+              Math.round((Date.parse(String(s.endedAt)) - Date.parse(String(s.startedAt))) / 1000),
+            )
+          : 0,
+      }));
+    return HttpResponse.json({
+      month,
+      timezone: "Asia/Tokyo",
+      sessionCount: sessions.length,
+      totalSeconds: sessions.reduce((sum, s) => sum + s.durationSeconds, 0),
+      sessions,
+      limits: { maxSessionSeconds: null, monthlyLimitSeconds: null, alertRatio: 0.8 },
+      status: "unlimited",
+    });
   }),
 
   // ---- data ----

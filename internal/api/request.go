@@ -80,3 +80,10 @@ type SaveTranscriptRequest struct {
 type DeleteAllDataQuery struct {
 	Confirm string `query:"confirm" validate:"required,eq=delete-all"`
 }
+
+// ---- usage ----
+
+type UsageQuery struct {
+	// Month は "YYYY-MM"(JST)。省略時は今月。
+	Month string `query:"month" validate:"omitempty,datetime=2006-01"`
+}

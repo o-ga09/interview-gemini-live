@@ -10,7 +10,7 @@ informed:
 
 ## Context and Problem Statement
 
-公開 URL の `POST /api/sessions` はエフェメラルトークンを発行し、他人に叩かれると API 料金が本人に課金される([ADR-0009](0009-personal-use-scope.md)、[03-specification.md §9 Q1](../requirements/03-specification.md))。ユーザーアカウントを作らずに、本人だけが使える最小のアクセス制御をどうするか。
+公開 URL の `POST /api/sessions` は Live API の接続チケットを発行し(決定時はエフェメラルトークン。[ADR-0005](0005-live-api-connection-and-auth.md) の更新を参照)、他人に叩かれると API 料金が本人に課金される([ADR-0009](0009-personal-use-scope.md)、[03-specification.md §9 Q1](../requirements/03-specification.md))。ユーザーアカウントを作らずに、本人だけが使える最小のアクセス制御をどうするか。
 
 ## Considered Options
 

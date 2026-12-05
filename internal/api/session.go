@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/skill"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -19,9 +20,10 @@ const (
 	maxScore         = 5.0 // 評価の満点(各基準)
 	evalMethod       = "post-session-text-model"
 
-	// liveTicketTTL は Live プロキシ接続チケットの有効期間。約 10 分ごとの切断や GoAway での再接続にも
-	// 同じチケットを使うため、1 回の面接(最長 30 分程度)より長くする。
-	liveTicketTTL = time.Hour
+	// liveTokenTTL は 1 セッションが Live API を使える最長時間で、Live プロキシ接続チケットの有効期間。
+	// 約 10 分ごとの切断や GoAway での再接続にも、期限内は同じチケットを使う。
+	// SESSION_MAX_MINUTES があればそれまでに短くする(s.liveTokenTTL)。利用時間の集計(usage.go)もこの値を使う。
+	liveTokenTTL = 30 * time.Minute
 )
 
 const (
@@ -103,11 +105,11 @@ func (s *Server) CreateSession(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 
-	skill, err := s.store.GetSkill(ctx, req.SkillID)
+	sk, err := s.store.GetSkill(ctx, req.SkillID)
 	if err != nil {
 		return fromStore(err, msgSkillNotFound, "")
 	}
-	def := parseSkillDefinition(skill.Body)
+	def := skill.ParseLenient(sk.Body)
 
 	var (
 		profile   *ProfileInput
@@ -128,7 +130,7 @@ func (s *Server) CreateSession(c *echo.Context) error {
 		profile, profileID = &p.ProfileInput, &row.ID
 	}
 	view := newProfileView(profile, req.Scopes())
-	if missing := def.missingRequirement(view); missing != "" {
+	if missing := missingRequirement(def, view); missing != "" {
 		return errUnprocessable("このスキルには" + missing + "の入力が必要です。")
 	}
 
@@ -143,15 +145,16 @@ func (s *Server) CreateSession(c *echo.Context) error {
 			return err
 		}
 	}
-	sess, err := s.store.CreateSession(ctx, skill.ID, profileID, snapshot, s.cfg.LiveModel)
+	sess, err := s.store.CreateSession(ctx, sk.ID, profileID, snapshot, s.cfg.LiveModel)
 	if err != nil {
 		return err
 	}
-	expires := s.now().Add(liveTicketTTL)
+	expires := s.now().Add(s.liveTokenTTL())
 	ticket, err := s.ticket.Sign(sess.ID, expires)
 	if err != nil {
 		return err
 	}
+	s.warnMonthlyUsage(ctx)
 	return c.JSON(http.StatusCreated, map[string]any{
 		"sessionId": sess.ID,
 		"token":     ticket,
@@ -307,16 +310,16 @@ func (s *Server) CreateEvaluation(c *echo.Context) error {
 	if len(turns) == 0 {
 		return errUnprocessable("文字起こしが無いため評価を生成できません。")
 	}
-	skill, err := s.store.GetSkill(ctx, sess.SkillID)
+	sk, err := s.store.GetSkill(ctx, sess.SkillID)
 	if err != nil {
 		return err
 	}
-	def := parseSkillDefinition(skill.Body)
+	def := skill.ParseLenient(sk.Body)
 	if len(def.Criteria) == 0 {
 		return errUnprocessable("スキルに評価基準が無いため評価を生成できません。")
 	}
 
-	in := gemini.EvaluateInput{Model: s.cfg.EvalModel, SkillName: skill.Name, MaxScore: maxScore}
+	in := gemini.EvaluateInput{Model: s.cfg.EvalModel, SkillName: sk.Name, MaxScore: maxScore}
 	for _, k := range def.Criteria {
 		in.Criteria = append(in.Criteria, gemini.Criterion{Name: k.Name, Weight: k.Weight})
 	}

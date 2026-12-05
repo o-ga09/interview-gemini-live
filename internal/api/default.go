@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 	"sync"
@@ -11,6 +10,7 @@ import (
 	"github.com/o-ga09/interview-gemini-live/internal/external/gcpauth"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
 	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
+	"github.com/o-ga09/interview-gemini-live/internal/logging"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -34,7 +34,7 @@ const (
 func Serve(w http.ResponseWriter, r *http.Request, h Handler) {
 	s, err := defaultServer(r.Context())
 	if err != nil {
-		slog.Error("api init failed", "err", err)
+		logging.FromEnv().Error("api init failed", "err", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"code":"internal_error","message":"サーバーでエラーが発生しました。"}`))
@@ -58,15 +58,24 @@ func defaultServer(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	g, err := db.Open(ctx, dbCfg)
 	if err != nil {
 		return nil, err
 	}
-	cfg := Config{LiveModel: envOr(envLiveModel, defaultLiveModel), EvalModel: envOr(envEvalModel, defaultEvalModel)}
 	// 認証情報が未設定でもサーバーは起動する。Gemini を使う API(セッション作成・評価生成)だけが失敗する。
 	vertex := gemini.VertexConfig{ProjectID: os.Getenv(envGCPProjectID), Location: envOr(envGCPLocation, "global")}
 	client := gemini.NewVertex(vertex, gcpauth.New(gcpauth.ConfigFromEnv(), nil), "", nil)
-	defaultS = NewServer(store.New(g), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, slog.Default())
+	s := NewServer(store.New(g), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv())
+	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。
+	if err := s.SyncStandardSkills(ctx); err != nil {
+		_ = db.Close(g)
+		return nil, err
+	}
+	defaultS = s
 	return defaultS, nil
 }
 

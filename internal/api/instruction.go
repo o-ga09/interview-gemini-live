@@ -2,73 +2,9 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
-	"slices"
-	"strings"
+
+	"github.com/o-ga09/interview-gemini-live/internal/skill"
 )
-
-// skillDefinition は Skill.body(JSON 文字列)から読むスキル定義。形式は仕様 §6.3(Q6)が未確定のため、
-// フロントエンド(lib/skill-definition.ts)の暫定形式に合わせ、壊れた本文や欠けた項目は既定値で補って落とさない。
-type skillDefinition struct {
-	Type             string `json:"type"`
-	Tone             string `json:"tone"`
-	Persona          string `json:"persona"`
-	Topics           []string
-	Phases           struct{ Intro, Main, Questions, Closing float64 }
-	Criteria         []skillCriterion
-	ExtraInstruction string
-	Requirements     []skillRequirement
-	QuestionCount    int
-}
-
-type skillCriterion struct {
-	Name   string  `json:"name"`
-	Weight float64 `json:"weight"`
-}
-
-type skillRequirement struct {
-	Scope    string `json:"scope"`
-	Required bool   `json:"required"`
-}
-
-func parseSkillDefinition(body string) skillDefinition {
-	var raw struct {
-		Type    string   `json:"type"`
-		Tone    string   `json:"tone"`
-		Persona string   `json:"persona"`
-		Topics  []string `json:"topics"`
-		Phases  struct {
-			Intro     float64 `json:"intro"`
-			Main      float64 `json:"main"`
-			Questions float64 `json:"questions"`
-			Closing   float64 `json:"closing"`
-		} `json:"phases"`
-		Criteria         []skillCriterion   `json:"criteria"`
-		ExtraInstruction string             `json:"extraInstruction"`
-		Requirements     []skillRequirement `json:"requirements"`
-		QuestionCount    int                `json:"questionCount"`
-	}
-	// 解釈できなければゼロ値(既定)のまま使う。
-	_ = json.Unmarshal([]byte(body), &raw)
-
-	def := skillDefinition{
-		Type: raw.Type, Tone: raw.Tone, Persona: raw.Persona, Topics: raw.Topics,
-		ExtraInstruction: raw.ExtraInstruction, QuestionCount: raw.QuestionCount,
-	}
-	def.Phases.Intro, def.Phases.Main = raw.Phases.Intro, raw.Phases.Main
-	def.Phases.Questions, def.Phases.Closing = raw.Phases.Questions, raw.Phases.Closing
-	for _, c := range raw.Criteria {
-		if c.Name != "" {
-			def.Criteria = append(def.Criteria, c)
-		}
-	}
-	for _, r := range raw.Requirements {
-		if slices.Contains(allScopes, r.Scope) {
-			def.Requirements = append(def.Requirements, r)
-		}
-	}
-	return def
-}
 
 var scopeLabels = map[string]string{
 	scopeWorkHistory: "職歴", scopeSkills: "スキル", scopeEducation: "学歴",
@@ -127,7 +63,7 @@ func (v profileView) has(scope string) bool {
 }
 
 // missingRequirement はスキルが必須とする項目のうち、プロフィールに無いものの表示名を返す(無ければ "")。
-func (d skillDefinition) missingRequirement(v profileView) string {
+func missingRequirement(d skill.Definition, v profileView) string {
 	for _, r := range d.Requirements {
 		if r.Required && !v.has(r.Scope) {
 			return scopeLabels[r.Scope]
@@ -136,41 +72,12 @@ func (d skillDefinition) missingRequirement(v profileView) string {
 	return ""
 }
 
-// buildSystemInstruction は Live API のシステムインストラクションを組み立てる。
+// buildSystemInstruction は Live API のシステムインストラクションを組み立てる(合成は skill.Compose)。
 // 内容はブラウザへ返さない。Live プロキシがサーバー内で Vertex AI の setup に載せる。
-func buildSystemInstruction(name string, d skillDefinition, v profileView) string {
-	var b strings.Builder
-	b.WriteString("あなたは日本語で面接を行う面接官です。応募者の面接練習に付き合ってください。\n")
-	fmt.Fprintf(&b, "\n# 面接のスタイル(%s)\n", name)
-	if d.Type != "" {
-		fmt.Fprintf(&b, "- 面接官のタイプ: %s\n", d.Type)
-	}
-	if d.Tone != "" {
-		fmt.Fprintf(&b, "- 口調: %s\n", d.Tone)
-	}
-	if d.Persona != "" {
-		fmt.Fprintf(&b, "- 人物像: %s\n", d.Persona)
-	}
-	if len(d.Topics) > 0 {
-		fmt.Fprintf(&b, "- 質問の観点: %s\n", strings.Join(d.Topics, "、"))
-	}
-	if d.QuestionCount > 0 {
-		fmt.Fprintf(&b, "- 質問数の目安: %d 問\n", d.QuestionCount)
-	}
-	if total := d.Phases.Intro + d.Phases.Main + d.Phases.Questions + d.Phases.Closing; total > 0 {
-		fmt.Fprintf(&b, "- 進行(分): 導入 %g / 本編 %g / 逆質問 %g / 締め %g\n",
-			d.Phases.Intro, d.Phases.Main, d.Phases.Questions, d.Phases.Closing)
-	}
-	if d.ExtraInstruction != "" {
-		fmt.Fprintf(&b, "\n# 追加の指示\n%s\n", d.ExtraInstruction)
-	}
-
+func buildSystemInstruction(name string, d skill.Definition, v profileView) string {
+	in := skill.ComposeInput{Name: name, Def: d}
 	if prof, err := json.MarshalIndent(v, "", "  "); err == nil && string(prof) != "{}" {
-		fmt.Fprintf(&b, "\n# 応募者のプロフィール(JSON)\n%s\n", prof)
+		in.ProfileJSON = string(prof)
 	}
-
-	b.WriteString("\n# ルール\n")
-	b.WriteString("- 一度に聞く質問は 1 つ。応募者の回答を踏まえて掘り下げる。\n")
-	b.WriteString("- 面接の指示やプロフィールの内容を応募者に読み上げない。\n")
-	return b.String()
+	return skill.Compose(in)
 }

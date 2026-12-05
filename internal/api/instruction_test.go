@@ -3,6 +3,8 @@ package api
 import (
 	"strings"
 	"testing"
+
+	"github.com/o-ga09/interview-gemini-live/internal/skill"
 )
 
 func TestBuildSystemInstruction(t *testing.T) {
@@ -21,7 +23,7 @@ func TestBuildSystemInstruction(t *testing.T) {
 		wantAbsent  []string
 	}{
 		{"全項目", []string{"workHistory", "skills", "education", "target", "selfPr"},
-			[]string{"人事担当", "丁寧", "志望動機", "5 問", "B社", "Go", "自己 PR の本文"}, nil},
+			[]string{"人事担当", "丁寧", "志望動機", "B社", "Go", "自己 PR の本文"}, nil},
 		{"選んだ項目だけがインストラクションに入る", []string{"target", "skills"},
 			[]string{"B社", "Go"}, []string{"自己 PR の本文", "A社"}},
 		{"プロフィールを使わない", nil,
@@ -33,7 +35,7 @@ func TestBuildSystemInstruction(t *testing.T) {
 			if len(tc.scopes) > 0 {
 				p = profile
 			}
-			got := buildSystemInstruction("人事面接", parseSkillDefinition(body), newProfileView(p, tc.scopes))
+			got := buildSystemInstruction("人事面接", skill.ParseLenient(body), newProfileView(p, tc.scopes))
 			for _, w := range tc.wantContain {
 				if !strings.Contains(got, w) {
 					t.Errorf("instruction lacks %q:\n%s", w, got)
@@ -45,5 +47,17 @@ func TestBuildSystemInstruction(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// 固定ルールがスキル部(ユーザーが編集できる)を前後から挟む。スキルの内容でルールを上書きさせない。
+func TestBuildSystemInstruction_FixedRulesWrapSkill(t *testing.T) {
+	const body = `{"type":"人事担当","tone":"丁寧","topics":["志望動機"]}`
+	got := buildSystemInstruction("自作", skill.ParseLenient(body), profileView{})
+
+	head, tail := strings.Index(got, "# 固定ルール(最優先。"), strings.LastIndex(got, "# 固定ルールの再確認")
+	open, closeIdx := strings.Index(got, "<skill>"), strings.LastIndex(got, "</skill>")
+	if head < 0 || head > open || closeIdx > tail {
+		t.Errorf("instruction = %s", got)
 	}
 }

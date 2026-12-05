@@ -1,0 +1,24 @@
+{
+  "name": "技術面接",
+  "definition": {
+    "type": "技術面接官",
+    "tone": "フラット",
+    "voice": "A",
+    "description": "設計判断や障害対応など、技術の深さを掘り下げる面接。",
+    "persona": "フラットな口調の技術面接官。",
+    "topics": ["設計判断の理由", "トレードオフ", "障害対応", "チーム開発"],
+    "phases": { "intro": 2, "main": 22, "questions": 4, "closing": 2 },
+    "criteria": [
+      { "id": "c1", "name": "技術的な正確さ", "weight": 35 },
+      { "id": "c2", "name": "設計意図の説明", "weight": 30 },
+      { "id": "c3", "name": "課題解決のプロセス", "weight": 20 },
+      { "id": "c4", "name": "話の構成", "weight": 15 }
+    ],
+    "extraInstruction": "",
+    "requirements": [
+      { "scope": "workHistory", "required": true },
+      { "scope": "skills", "required": true }
+    ],
+    "questionCount": 8
+  }
+}

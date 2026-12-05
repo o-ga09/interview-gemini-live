@@ -12,7 +12,7 @@
 > 実装時の補足(仕様に書かれていない点の判断):
 >
 > - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008 は proposed)。一覧と設定手順は [deploy.md](../deploy.md)。
-> - 標準スキルの同梱は未実装(#9)。DB に標準スキルが無い間、`GET /api/skills` は自作スキルのみを返す。
+> - 標準スキル(`hr-general` / `tech-interview` / `pressure`)は `internal/skill/standard` に同梱し、プロセスの最初のリクエストで DB に同期する(内容が変わると新バージョン)。自作スキルの作成・更新時は `body` をスキル定義([ADR-0014](../adr/0014-skill-definition-format.md))として検証し、違反は 400(メッセージは `body: ` で始まる)。
 > - 文字起こしの保存可否の設定(仕様 §7)はまだ無いため、`POST /api/sessions/{id}/transcript` は受け取った `turns` を常に保存する。保存しない運用はクライアントが `turns: []` を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
 > - セッション作成時、選んだプロフィール項目を `sessions.profile_snapshot` に保存する(ADR-0012 の B3 案)。
@@ -68,8 +68,11 @@
 | `GET /api/skills/{id}` | スキル取得 | S-3, S-4 | 200 |
 | `PUT /api/skills/{id}` | 自作スキル更新(新バージョン追加) | S-4 | 200 |
 | `DELETE /api/skills/{id}` | 自作スキル削除 | S-4 | 204 |
+| `GET /api/usage?month=YYYY-MM` | 月ごとのセッション利用時間と上限に対する状態(JST、省略時は今月) | (画面は未設計) | 200 |
 | `DELETE /api/data?confirm=delete-all` | 全データ削除 | S-8 | 204 |
 
+> `GET /api/usage` は NF-8(利用量の把握)のために追加した。上限値は未決定のため `limits` は未設定なら null([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))。UI は画面設計(Artifact)に無いため未実装(API とクライアントまで)。
+>
 > `DELETE /api/data` は仕様 §4.2 の表に無く、S-8「全データ削除」(F-10、NF-4)のために追加した。不要・別設計にするならレビューで指摘してほしい。
 
 ## セッションの流れ
@@ -108,7 +111,7 @@ sequenceDiagram
 
 - `profileScope` は面接官 AI に渡すプロフィール項目(`workHistory` / `skills` / `education` / `target` / `selfPr`)。省略は全項目、空配列はプロフィールを使わない。
 - システムインストラクション(スキル + プロフィールの合成結果)と Google のアクセストークンは**ブラウザに返さない**。Live プロキシがサーバー内で扱う([ADR-0005](../adr/0005-live-api-connection-and-auth.md))。
-- `token` は Live プロキシの接続チケット(署名付き。セッション ID と期限だけを持つ)。再接続のたびに `expiresAt`(既定は発行後 1 時間)まで同じチケットを使える。
+- `token` は Live プロキシの接続チケット(署名付き。セッション ID と期限だけを持つ)。再接続のたびに `expiresAt`(既定は発行後 30 分。`SESSION_MAX_MINUTES` があれば短くなる)まで同じチケットを使える。
 - スキルが必須とするプロフィール項目(例: 志望先)が未入力なら 422。
 - `model` は未確定(ADR-0008)。クライアントは返却値を使い、ハードコードしない。
 
@@ -139,7 +142,7 @@ sequenceDiagram
 - 一覧は各 `slug` の最新バージョンのみ。セッションが持つ `skillId` は使用したバージョンを指す。
 - 標準スキル(`kind: standard`)は読み取り専用で、更新・削除は 403。
 - セッションから参照されているバージョンの削除は 409。
-- `body` の形式(Markdown + frontmatter など)は未確定(仕様 §6.3)のため、現時点では文字列として扱う。
+- `body` は JSON 文字列のスキル定義(スキーマは [ADR-0014](../adr/0014-skill-definition-format.md)、`openapi.yaml` の `SkillDefinition`)。作成・更新時にサーバーが検証する。
 
 ## 未確定事項(API に影響するもの)
 
@@ -214,4 +217,4 @@ await worker.start({ onUnhandledFrame: "bypass" });
 ### モックの注意
 
 - 実装と同じ検証を再現しているわけではない(`openapi.yaml` の制約のうち、主要なものだけ)。実 API との差は契約テストで埋める想定で、現時点では未整備。
-- `POST /api/sessions` のトークンはダミー(`auth_tokens/mock-...`)。Live API には接続できない。
+- `POST /api/sessions` のトークンはダミーの接続チケット(`v1.<id>.mock-ticket`)。Live API には接続できない。
