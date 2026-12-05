@@ -112,6 +112,20 @@ sequenceDiagram
 - スキルが必須とするプロフィール項目(例: 志望先)が未入力なら 422。
 - `model` は未確定(ADR-0008)。クライアントは返却値を使い、ハードコードしない。
 
+### `GET /api/live`(WebSocket。OpenAPI の対象外)
+
+`POST /api/sessions` の `token` を `?ticket=` に付けて WebSocket 接続する。Live API のプロキシで、`app/api/live/route.ts`(TypeScript)が実装する(Go Route Handler は WebSocket 未対応)。
+
+```
+wss://<host>/api/live?ticket=<token>[&resume=<セッション再開ハンドル>]
+```
+
+- 接続前(upgrade 前)に通常の HTTP で失敗を返す: 400(`ticket` なし)/ 401(チケット不正・期限切れ)/ 404(セッションなし)/ 409(セッション終了済み)/ 502(Vertex AI への接続準備の失敗)。いずれも `{code, message}`。
+- 接続後のフレームは Vertex AI の Live API のメッセージ(JSON)をそのまま中継する。サーバーが最初に `setup`(システムインストラクション・文字起こし・`sessionResumption` を含む)を送るので、ブラウザは `setup` を送らない(送っても捨てられる)。ブラウザは `setupComplete` を待ってから音声(`realtimeInput`)を送る。
+- サーバーからのフレームは、上流がバイナリでも**テキストフレーム**で届く。
+- 約 10 分ごとの切断・GoAway・Vercel の最大実行時間で接続が閉じられる。`sessionResumptionUpdate` の `newHandle` を保持し、再接続時に `resume` へ付けると会話を引き継げる。同じチケットを `expiresAt` まで使える。
+- 内部 API `POST /api/internal/live-setup`(プロキシ専用。共有トークンが必要)は公開 API ではない。
+
 ### `POST /api/sessions/{id}/transcript`
 
 ```json

@@ -22,6 +22,9 @@ var _ gemini.Client = &ClientMock{}
 //			EvaluateFunc: func(ctx context.Context, in gemini.EvaluateInput) (gemini.EvaluateResult, error) {
 //				panic("mock out the Evaluate method")
 //			},
+//			PrepareLiveFunc: func(ctx context.Context, in gemini.LiveInput) (gemini.LiveConnection, error) {
+//				panic("mock out the PrepareLive method")
+//			},
 //		}
 //
 //		// use mockedClient in code that requires gemini.Client
@@ -32,6 +35,9 @@ type ClientMock struct {
 	// EvaluateFunc mocks the Evaluate method.
 	EvaluateFunc func(ctx context.Context, in gemini.EvaluateInput) (gemini.EvaluateResult, error)
 
+	// PrepareLiveFunc mocks the PrepareLive method.
+	PrepareLiveFunc func(ctx context.Context, in gemini.LiveInput) (gemini.LiveConnection, error)
+
 	// calls tracks calls to the methods.
 	calls struct {
 		// Evaluate holds details about calls to the Evaluate method.
@@ -41,8 +47,16 @@ type ClientMock struct {
 			// In is the in argument value.
 			In gemini.EvaluateInput
 		}
+		// PrepareLive holds details about calls to the PrepareLive method.
+		PrepareLive []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// In is the in argument value.
+			In gemini.LiveInput
+		}
 	}
-	lockEvaluate sync.RWMutex
+	lockEvaluate    sync.RWMutex
+	lockPrepareLive sync.RWMutex
 }
 
 // Evaluate calls EvaluateFunc.
@@ -78,5 +92,41 @@ func (mock *ClientMock) EvaluateCalls() []struct {
 	mock.lockEvaluate.RLock()
 	calls = mock.calls.Evaluate
 	mock.lockEvaluate.RUnlock()
+	return calls
+}
+
+// PrepareLive calls PrepareLiveFunc.
+func (mock *ClientMock) PrepareLive(ctx context.Context, in gemini.LiveInput) (gemini.LiveConnection, error) {
+	if mock.PrepareLiveFunc == nil {
+		panic("ClientMock.PrepareLiveFunc: method is nil but Client.PrepareLive was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		In  gemini.LiveInput
+	}{
+		Ctx: ctx,
+		In:  in,
+	}
+	mock.lockPrepareLive.Lock()
+	mock.calls.PrepareLive = append(mock.calls.PrepareLive, callInfo)
+	mock.lockPrepareLive.Unlock()
+	return mock.PrepareLiveFunc(ctx, in)
+}
+
+// PrepareLiveCalls gets all the calls that were made to PrepareLive.
+// Check the length with:
+//
+//	len(mockedClient.PrepareLiveCalls())
+func (mock *ClientMock) PrepareLiveCalls() []struct {
+	Ctx context.Context
+	In  gemini.LiveInput
+} {
+	var calls []struct {
+		Ctx context.Context
+		In  gemini.LiveInput
+	}
+	mock.lockPrepareLive.RLock()
+	calls = mock.calls.PrepareLive
+	mock.lockPrepareLive.RUnlock()
 	return calls
 }

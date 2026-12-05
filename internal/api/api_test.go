@@ -76,6 +76,7 @@ func nextRoutes(srv *api.Server) http.Handler {
 	mux := http.NewServeMux()
 	for pattern, h := range map[string]api.Handler{
 		"POST /api/sessions":                 (*api.Server).CreateSession,
+		"POST /api/internal/live-setup":      (*api.Server).LiveSetup,
 		"GET /api/sessions":                  (*api.Server).ListSessions,
 		"GET /api/sessions/{id}":             (*api.Server).GetSession,
 		"DELETE /api/sessions/{id}":          (*api.Server).DeleteSession,

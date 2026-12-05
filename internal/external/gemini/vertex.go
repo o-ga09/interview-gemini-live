@@ -56,6 +56,47 @@ func VertexBaseURL(location string) string {
 	return "https://" + location + "-aiplatform.googleapis.com"
 }
 
+// liveWSPath は Vertex AI の Live API(双方向ストリーミング)の WebSocket パス。
+const liveWSPath = "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
+
+func (c *Vertex) PrepareLive(ctx context.Context, in LiveInput) (LiveConnection, error) {
+	if c.cfg.ProjectID == "" {
+		return LiveConnection{}, fmt.Errorf("%w: GCP_PROJECT_ID is not set", ErrUpstream)
+	}
+	token, err := c.tokens.AccessToken(ctx)
+	if err != nil {
+		return LiveConnection{}, fmt.Errorf("%w: %w", ErrUpstream, err)
+	}
+	wsBase := c.baseURL
+	switch {
+	case strings.HasPrefix(wsBase, "https://"):
+		wsBase = "wss://" + strings.TrimPrefix(wsBase, "https://")
+	case strings.HasPrefix(wsBase, "http://"):
+		wsBase = "ws://" + strings.TrimPrefix(wsBase, "http://")
+	}
+	return LiveConnection{
+		URL:         wsBase + liveWSPath,
+		AccessToken: token,
+		Setup: map[string]any{"setup": map[string]any{
+			"model":             c.modelResource(in.Model),
+			"generationConfig":  map[string]any{"responseModalities": []string{"AUDIO"}},
+			"systemInstruction": textContent(in.SystemInstruction),
+			// 入出力の文字起こしを受け取り、画面表示と文字起こし保存に使う。
+			"inputAudioTranscription":  map[string]any{},
+			"outputAudioTranscription": map[string]any{},
+			// 約 10 分ごとの切断・GoAway から、handle を使って会話を再開できるようにする。
+			"sessionResumption":        map[string]any{},
+			"contextWindowCompression": map[string]any{"slidingWindow": map[string]any{}},
+		}},
+	}, nil
+}
+
+// modelResource は Live API の setup.model に渡すリソース名。
+func (c *Vertex) modelResource(model string) string {
+	return fmt.Sprintf("projects/%s/locations/%s/publishers/google/models/%s",
+		c.cfg.ProjectID, locationOrGlobal(c.cfg.Location), strings.TrimPrefix(model, "models/"))
+}
+
 func (c *Vertex) Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult, error) {
 	body := map[string]any{
 		"systemInstruction": textContent(evaluationSystemPrompt),

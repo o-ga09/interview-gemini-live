@@ -17,6 +17,24 @@ var ErrUpstream = errors.New("gemini upstream error")
 type Client interface {
 	// Evaluate は文字起こしを評価基準で採点する。
 	Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult, error)
+	// PrepareLive は Live API(WebSocket)へ接続するための URL・アクセストークン・setup メッセージを返す。
+	// 結果はサーバー内(Live プロキシ)だけで使い、ブラウザへ返さない。
+	PrepareLive(ctx context.Context, in LiveInput) (LiveConnection, error)
+}
+
+type LiveInput struct {
+	// Model は Live API のモデル ID(Vertex AI のリソース名への展開は Client が行う)。
+	Model             string
+	SystemInstruction string
+}
+
+type LiveConnection struct {
+	// URL は Live API の WebSocket エンドポイント(wss://…)。
+	URL string
+	// AccessToken は Authorization: Bearer に載せる。ログやエラーに出さない。
+	AccessToken string
+	// Setup は接続直後に最初のメッセージとして送る JSON({"setup": {...}})。
+	Setup map[string]any
 }
 
 type Criterion struct {

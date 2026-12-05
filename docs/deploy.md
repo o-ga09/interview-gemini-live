@@ -26,7 +26,8 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `GCP_PROJECT_NUMBER` | 必須 | 同上 | Workload Identity Pool を持つプロジェクトの**番号**(ID ではない) |
 | `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` | 必須 | 同上 | Vercel の OIDC トークンを信頼する Pool / Provider の ID(§3.4) |
 | `GCP_SERVICE_ACCOUNT_EMAIL` | 必須 | 同上 | impersonate するサービスアカウント(`roles/aiplatform.user`)。**鍵ファイルは作らない** |
-| `LIVE_TICKET_SECRET` | 必須 | 同上 | Live プロキシ接続チケットの署名鍵(32 バイト以上。`openssl rand -base64 32`)。未設定でもサーバーは起動するが、`POST /api/sessions` が 500 になる |
+| `LIVE_TICKET_SECRET` | 必須 | 同上 | Live プロキシ接続チケットの署名鍵(32 バイト以上。`openssl rand -base64 32`)。プロキシ(TypeScript)と Go で同じ値を使う。未設定でもサーバーは起動するが、`POST /api/sessions` が 500、`GET /api/live` が 500 になる |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview で Deployment Protection を使う場合 | Preview | プロキシから同じデプロイの内部 API を呼ぶためのバイパス値(§3.4)。Protection Bypass for Automation を有効にすると Vercel が設定する |
 | `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md)、proposed)。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
 | `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
@@ -75,7 +76,10 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
 3. Workload Identity Pool と OIDC Provider を作り、Vercel を信頼させる。Issuer・Audience・属性条件は Vercel の [GCP 連携ガイド](https://vercel.com/docs/security/secure-backend-access/oidc/gcp)に従い、条件で **この Vercel プロジェクトの Production / Preview に限定**する。
 4. サービスアカウントに、その Pool の主体へ `roles/iam.workloadIdentityUser` を付ける(impersonate を許す)。
 5. §2 の `GCP_*` を Vercel の環境変数に設定する。ローカルでは `vercel env pull` した `VERCEL_OIDC_TOKEN`(約 12 時間で失効)が使われる。
-6. Live API への接続は、ブラウザ ⇔ 自前の WebSocket プロキシ ⇔ Vertex AI の Live API で行う。ブラウザへ渡すのは署名付きの接続チケット(`LIVE_TICKET_SECRET` で署名)だけで、システムインストラクションと Google のトークンは渡さない。Go Route Handler は WebSocket を扱えないため、プロキシは TypeScript の Route Handler で実装する(PR2)。
+6. Live API への接続は、ブラウザ ⇔ 自前の WebSocket プロキシ(`GET /api/live`、`app/api/live/route.ts`)⇔ Vertex AI の Live API で行う。ブラウザへ渡すのは署名付きの接続チケット(`LIVE_TICKET_SECRET` で署名)だけで、システムインストラクションと Google のトークンは渡さない。Go Route Handler は WebSocket を扱えないため、プロキシは TypeScript の Route Handler で実装している。
+   - プロキシは、接続チケットを Go の内部 API(`POST /api/internal/live-setup`)に渡して検証し、接続情報(Vertex AI の URL・アクセストークン・setup)を受け取る。内部 API は、`LIVE_TICKET_SECRET` から派生した共有トークン(`x-live-proxy-token`)が無いと 401 を返す(ブラウザが直接呼んでも情報は得られない)。このパスだけログインのゲート(`proxy.ts`)から除外している。
+   - プロキシから内部 API への呼び出しは、同じデプロイの URL へのサーバー間通信になる。Preview で **Deployment Protection(Vercel Authentication)** が有効だと弾かれるため、その場合は Protection Bypass for Automation を有効にし、`VERCEL_AUTOMATION_BYPASS_SECRET` を設定する(設定されていればヘッダー `x-vercel-protection-bypass` に付ける)。
+   - WebSocket は Fluid Compute が必要(2025-04-23 以降に作ったプロジェクトは既定で有効)。接続は関数の最大実行時間で閉じられるため、クライアントは `?resume=<再開ハンドル>` を付けて再接続する(クライアント側は別 PR)。
 
 **未検証**: Vercel 上の Go Route Handler がリクエストヘッダー `x-vercel-oidc-token` を受け取れるか(Node.js 向けの公式ドキュメントはあるが、Go の記載は確認できていない)。受け取れない場合、評価生成とセッション作成が 502 になる。初回デプロイのスモークテストで確認する。
 
