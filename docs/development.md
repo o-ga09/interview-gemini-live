@@ -46,7 +46,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 - **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)の GCP プロジェクトの Vertex AI を使う運用を提案している(ADR-0015、オーナー確認前)。Gemini の認証は API キーではなく OIDC(Workload Identity Federation。[deploy.md §3.4](deploy.md)、[wif-setup.md](wif-setup.md))。
 - **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](requirements/03-specification.md))。
 
-### 手元での確認(Vertex AI の認証が必要な部分、未検証)
+### 手元での確認(Vertex AI の認証が必要な部分)
 
 1. `vercel env pull` で `VERCEL_OIDC_TOKEN` を取得し、`.env.local` に `GCP_*`・`LIVE_TICKET_SECRET` と `SESSION_MAX_MINUTES=1` を設定して `pnpm dev`
 2. ログイン後に練習を開始し、1 分以上たったときの挙動を確かめて結果を ADR-0015 に追記する(接続チケットの期限は再接続を拒むだけで、確立済みの接続を切るかは未実装)
@@ -80,7 +80,7 @@ NEXT_PUBLIC_API_MOCKING=enabled NEXT_PUBLIC_LIVE_ENDPOINT=ws://127.0.0.1:8787 pn
 - `NEXT_PUBLIC_LIVE_ENDPOINT` が無く `NEXT_PUBLIC_API_MOCKING=enabled` のときは、台本どおりに話す面接官(`mocks/live.ts`)になる
 - `pnpm test` には、実際の `LiveSession` をこのサーバーに WebSocket でつなぐテスト(接続・文字起こし・GoAway・切断・再試行・認証エラー)が含まれる
 
-### 実 API での確認(オーナー向け、いずれも未検証)
+### 実 API での確認(オーナー向け)
 
 最新の Chrome で `pnpm dev` → ログイン → プロフィール入力 → S-3 で「この面接官で練習を始める」。
 

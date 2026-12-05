@@ -83,7 +83,7 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
    - プロキシから内部 API への呼び出しは、同じデプロイの URL へのサーバー間通信になる。Preview で **Deployment Protection(Vercel Authentication)** が有効だと弾かれるため、その場合は Protection Bypass for Automation を有効にし、`VERCEL_AUTOMATION_BYPASS_SECRET` を設定する(設定されていればヘッダー `x-vercel-protection-bypass` に付ける)。
    - WebSocket は Fluid Compute が必要(2025-04-23 以降に作ったプロジェクトは既定で有効)。接続は関数の最大実行時間で閉じられるため、クライアントは `?resume=<再開ハンドル>` を付けて再接続する(クライアント側は別 PR)。
 
-**未検証**: Vercel 上の Go Route Handler がリクエストヘッダー `x-vercel-oidc-token` を受け取れるか(Node.js 向けの公式ドキュメントはあるが、Go の記載は確認できていない)。受け取れない場合、評価生成とセッション作成が 502 になる。初回デプロイのスモークテストで確認する。
+Vercel 上の Go Route Handler はリクエストヘッダー `x-vercel-oidc-token` を受け取れることを確認済み(オーナー)。受け取れない場合は評価生成とセッション作成が 502 になる。
 
 ### 3.5 デプロイ後の確認(スモークテスト)
 
@@ -93,7 +93,7 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
 | `GET https://<ドメイン>/api/sessions`(未ログイン) | 401 |
 | ブラウザで `https://<ドメイン>/` | `/login` に飛ぶ。許可メールの Google アカウントでログインできる。別アカウントは `AccessDenied` |
 | 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
-| 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Vercel 上の Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は、オーナーが初回デプロイで確認する(未検証) |
+| 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は確認済み(オーナー) |
 
 ## 4. CI/CD
 
@@ -138,7 +138,7 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
 
 ## 6. 未解決・未検証
 
-* Go Route Handler の Vercel 本番での実行は確認済み(オーナー)。関数の最大実行時間・コールドスタート(NF-12)の実測は未了。
+* Go Route Handler の Vercel 本番での実行、関数の最大実行時間・コールドスタート(NF-12)は確認済み(オーナー)。
 * Neon 連携が設定する環境変数名(§2)。
 * Preview のログイン(§3.3)の実装(Issue 参照)。
 * R2 の保存日数・録音機能の採否(Q7)。

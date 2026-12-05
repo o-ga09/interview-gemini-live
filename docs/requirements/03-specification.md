@@ -230,7 +230,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 - Q1.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md))個人利用でも公開 URL になる以上、アクセス制御は必要か。**ユーザーアカウントは作らない**前提での最小構成。
 - Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。暗号化・保存期間は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ、未決定)DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
 - Q3.(案 B で実装済み・ADR-0016)評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
-- Q4.(Go の Vercel 本番での実行は確認済み。POST・動的ルート・環境変数・ストリーミングも実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))残る確認は関数の最大実行時間・コールドスタートの実測のみ。
+- Q4.(Go の Vercel 本番での実行は確認済み。POST・動的ルート・環境変数・ストリーミングも実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))関数の最大実行時間・コールドスタートも確認済み(オーナー)。
 - Q5.(解消: 案 B(サーバープロキシ)を 2026-12-05 にオーナーが決定し、実装済み。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))サーバー側録音の要否は Q7 に従う。
 - Q6.(形式は ADR-0014 で案を実装済み)スキルの記述形式、ツール呼び出し利用の可否。スキル共有(F-13)は共有機能を作らない方針に合わせて見送りでよいか。
 - Q7. 録音保存(F-12)を提供するか。提供する場合の保存期間・R2 の公開設定(非公開)・署名付き URL の運用。
