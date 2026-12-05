@@ -149,10 +149,16 @@ export class LiveSession implements LiveConnection {
     // 古い接続は新しい接続を張ったあとに閉じる(GoAway の切り替えで会話を途切れさせない)
     ws.onopen = () => ws.send(buildSetup(this.params.model, this.handle));
     ws.onmessage = (e) => void this.onMessage(ws, e);
-    ws.onerror = () => {};
-    ws.onclose = () => {
-      if (this.ws === ws) this.onLost();
+    // 接続に失敗すると、ブラウザは error のあとに close も出すが、Node(テスト)の WebSocket は error だけのことがある。
+    // どちらが先でも 1 回だけ「切れた」として扱う。
+    let lost = false;
+    const lose = () => {
+      if (lost || this.ws !== ws) return;
+      lost = true;
+      this.onLost();
     };
+    ws.onerror = lose;
+    ws.onclose = lose;
   }
 
   private async onMessage(ws: SocketLike, e: MessageEvent): Promise<void> {
