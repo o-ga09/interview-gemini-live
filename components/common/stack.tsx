@@ -49,6 +49,7 @@ export function Cluster({
 }
 
 const columns = {
+  xs: "grid-cols-[repeat(auto-fit,minmax(min(7.5rem,100%),1fr))]",
   // 幅に応じて自動で列数が決まるグリッド(最小幅を下回らない)
   sm: "grid-cols-[repeat(auto-fit,minmax(min(11.25rem,100%),1fr))]",
   md: "grid-cols-[repeat(auto-fit,minmax(min(16.25rem,100%),1fr))]",

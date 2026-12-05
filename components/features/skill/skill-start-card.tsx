@@ -2,7 +2,10 @@ import type { ButtonHTMLAttributes } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
 
-export type SkillStartCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
+export type SkillStartCardProps = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "children" | "type"
+> & {
   type: string;
   name: string;
   description: string;

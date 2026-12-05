@@ -97,3 +97,12 @@
 | S-6 | 振り返り | S-6 振り返り |
 | S-7 | 履歴 | S-7 履歴 |
 | S-8 | 設定・プライバシー | S-8 設定・プライバシー |
+
+### 実装メモ(S-1〜S-8)
+
+- ルート: `/`(S-1)、`/profile`、`/skills`、`/skills/new`・`/skills/[id]/edit`(S-4)、`/practice/[skillId]`(S-5。サイドバー無しの暗い画面)、`/history`、`/history/[id]`(S-6)、`/settings`。
+- スキルの質問観点・評価基準・進行時間などは、API の `Skill.body` に JSON で保存する(**暫定**。仕様の Q6 が決まるまで。`lib/skill-definition.ts`)。
+- API の状態は TanStack Query で管理(`components/providers/query-provider.tsx`)。取得は `hooks/use-*.ts` の `useQuery`、キーは `hooks/query-keys.ts`。保存・削除は `useMutation` で行い、成功時にキャッシュを更新・無効化する(30 秒は新鮮とみなし、画面を往復しても取り直さない)。
+- 設定(S-8)の保存は `localStorage`(サーバーには持たない)。
+- 履歴の総合点は各セッションの詳細を取りに行って求めている(N+1)。一覧 API が評価の要約を返すようになったら置き換える。
+- Live API への実接続は未実装(`lib/live/live-client.ts` がモックと切り替える境界)。

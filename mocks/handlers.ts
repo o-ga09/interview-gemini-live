@@ -1,6 +1,7 @@
 // docs/api/openapi.yaml に沿った MSW ハンドラ(状態はメモリ上。resetMockState() で初期化)。
 // ブラウザ(mocks/browser.ts)とテスト(mocks/node.ts)で共有する。
 import { http, HttpResponse } from "msw";
+import { parseSkillDefinition } from "../lib/skill-definition";
 import {
   EVALUATION,
   PROFILE,
@@ -45,7 +46,7 @@ function fail(code: ErrorCode, message = MESSAGES[code]) {
   return HttpResponse.json({ code, message }, { status: STATUS[code] });
 }
 
-interface State {
+export interface State {
   profile: Json | null;
   skills: Json[];
   sessions: Json[];
@@ -67,6 +68,11 @@ let state = initialState();
 
 export function resetMockState() {
   state = initialState();
+}
+
+/** 初期状態の一部を差し替える(画面確認用のデモデータの投入に使う)。 */
+export function seedMockState(seed: Partial<State>) {
+  state = { ...initialState(), ...seed };
 }
 
 const now = () => new Date().toISOString();
@@ -181,10 +187,23 @@ export const handlers = [
     if ((state.transcripts.get(session.id as string) ?? []).length === 0) {
       return fail("unprocessable", "文字起こしが無いため評価を生成できません。");
     }
+    const skill = state.skills.find((k) => k.id === session.skillId);
+    const criteria = skill ? parseSkillDefinition(skill.body as string).criteria : [];
     const evaluation = {
       ...EVALUATION,
       id: crypto.randomUUID(),
       sessionId: session.id,
+      // スキルの評価基準があれば、それに沿った採点にする(点数はダミー)
+      ...(criteria.length > 0
+        ? {
+            scores: criteria.map((c, i) => ({
+              criterion: c.name,
+              score: [4.2, 3.4, 4.0, 3.6][i % 4],
+              maxScore: 5,
+              comment: "(モック)採点コメントです。",
+            })),
+          }
+        : {}),
       createdAt: now(),
     };
     state.evaluations.set(session.id as string, evaluation);

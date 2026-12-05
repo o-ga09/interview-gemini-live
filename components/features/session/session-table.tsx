@@ -1,6 +1,7 @@
 "use client";
 
 import { ScoreBadge } from "@/components/features/review/score-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -16,7 +17,8 @@ export type SessionRow = {
   date: string;
   skillName: string;
   duration: string;
-  score: number;
+  /** 評価が無いセッションは null */
+  score: number | null;
 };
 
 export type SessionTableProps = {
@@ -47,7 +49,7 @@ export function SessionTable({ rows, onOpen, onDelete }: SessionTableProps) {
             <TableCell className="font-bold">{row.skillName}</TableCell>
             <TableCell>{row.duration}</TableCell>
             <TableCell>
-              <ScoreBadge score={row.score} />
+              {row.score === null ? <Badge>評価なし</Badge> : <ScoreBadge score={row.score} />}
             </TableCell>
             <TableCell>
               <div className="flex justify-end gap-2">

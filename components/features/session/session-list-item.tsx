@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ScoreBadge } from "@/components/features/review/score-badge";
+import { Badge } from "@/components/ui/badge";
 
 export type SessionListItemProps = {
   skillName: string;
@@ -7,7 +8,8 @@ export type SessionListItemProps = {
   date: string;
   /** 例: 19分42秒 */
   duration: string;
-  score: number;
+  /** 評価が無いセッションは null */
+  score: number | null;
   /** 右端の操作(例: 「振り返りを見る」ボタン) */
   action: ReactNode;
 };
@@ -28,7 +30,7 @@ export function SessionListItem({
           {date} ・ {duration}
         </div>
       </div>
-      <ScoreBadge score={score} prefix="総合" />
+      {score === null ? <Badge>評価なし</Badge> : <ScoreBadge score={score} prefix="総合" />}
       {action}
     </li>
   );

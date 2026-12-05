@@ -18,20 +18,22 @@ export function CriteriaWeightEditor({ criteria, onChange }: CriteriaWeightEdito
     <div className="flex flex-col gap-3.5">
       {criteria.map((c) => (
         <div key={c.id} className="flex items-center gap-3">
-          <label htmlFor={`criterion-${c.id}`} className="flex-1 text-sm font-bold">
+          <label htmlFor={`criterion-${c.id}`} className="min-w-0 flex-1 text-sm font-bold">
             {c.name}
           </label>
-          <Input
-            id={`criterion-${c.id}`}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={100}
-            value={c.weight}
-            aria-invalid={!valid}
-            onChange={(e) => onChange(c.id, e.target.valueAsNumber || 0)}
-            className="w-20 text-right"
-          />
+          <div className="w-20 shrink-0">
+            <Input
+              id={`criterion-${c.id}`}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={100}
+              value={c.weight}
+              aria-invalid={!valid}
+              onChange={(e) => onChange(c.id, e.target.valueAsNumber || 0)}
+              className="text-right"
+            />
+          </div>
           <span className="text-sm">%</span>
         </div>
       ))}

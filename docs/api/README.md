@@ -197,7 +197,7 @@ const { worker } = await import("@/mocks/browser");
 await worker.start({ onUnhandledFrame: "bypass" });
 ```
 
-アプリへの組み込み(環境変数での切り替えなど)は、フロントエンド実装の Issue で行う。
+アプリには組み込み済み。`NEXT_PUBLIC_API_MOCKING=enabled` で `next dev` を起動すると、`components/providers/api-mocking-provider.tsx` が上記のワーカーを起動し、`mocks/demo-data.ts` のデモデータ(スキル 4 件・セッション 4 件)を入れた状態で画面を操作できる。練習画面の Live API 接続も、このときは `mocks/live.ts` のスクリプト(面接官の発話を順に流す)に差し替わる。事前に上の `msw init` を実行しておくこと(`public/mockServiceWorker.js` は git 管理しない)。
 
 ### モックの注意
 
