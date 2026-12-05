@@ -1,38 +1,22 @@
-// Package gemini は Gemini API(REST)のクライアント。エフェメラルトークンの発行と評価生成を担う。
+// Package gemini は Vertex AI の Gemini(REST)のクライアント。評価生成を担う。
+// 認証は Vercel の OIDC から得たアクセストークンで行い、API キーは使わない(internal/external/gcpauth)。
 // プロンプト・文字起こし・システムインストラクションは個人情報を含みうるため、ログやエラーに出さない(NF-9)。
 package gemini
 
 import (
 	"context"
 	"errors"
-	"time"
 )
 
 //go:generate moq -out mock/client_mock.go -pkg mock . Client
 
-// ErrUpstream は Gemini API の呼び出し失敗(未設定・通信失敗・非 2xx・解釈できない応答)を表す。
+// ErrUpstream は Gemini の呼び出し失敗(未設定・認証失敗・通信失敗・非 2xx・解釈できない応答)を表す。
 var ErrUpstream = errors.New("gemini upstream error")
 
 // Client は API ハンドラが使う Gemini の操作。
 type Client interface {
-	// CreateLiveToken は Live API 用のエフェメラルトークンを発行する(uses: 1、モデルと設定を固定)。
-	CreateLiveToken(ctx context.Context, in LiveTokenInput) (LiveToken, error)
 	// Evaluate は文字起こしを評価基準で採点する。
 	Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult, error)
-}
-
-type LiveTokenInput struct {
-	Model             string
-	SystemInstruction string
-	// NewSessionExpireTime は新規接続の期限(発行後 1 分程度)。
-	NewSessionExpireTime time.Time
-	// ExpireTime はトークン自体の期限(メッセージ送信可能な時間)。
-	ExpireTime time.Time
-}
-
-type LiveToken struct {
-	// Token は auth_tokens の name。Live API の access_token に渡す。
-	Token string
 }
 
 type Criterion struct {

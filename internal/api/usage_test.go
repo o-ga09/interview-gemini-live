@@ -125,7 +125,8 @@ func TestUsage(t *testing.T) {
 	}
 }
 
-func TestCreateSession_MaxSessionCapsToken(t *testing.T) {
+// セッションの最大時間(SESSION_MAX_MINUTES)は、Live プロキシの接続チケットの有効期間に効く。
+func TestCreateSession_MaxSessionCapsTicket(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		max  time.Duration
@@ -137,15 +138,20 @@ func TestCreateSession_MaxSessionCapsToken(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := setupWith(t, func(c *api.Config) { c.MaxSession = tc.max }, &bytes.Buffer{})
-			if s, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": plainSkill(t, e), "profileScope": []string{}}); s != 201 {
+			s, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": plainSkill(t, e), "profileScope": []string{}})
+			if s != 201 {
 				t.Fatalf("%d %v", s, b)
 			}
-			calls := e.gemini.CreateLiveTokenCalls()
-			if len(calls) != 1 {
-				t.Fatalf("calls = %d", len(calls))
+			ticket, _ := b["token"].(string)
+			// 期限の 1 秒前までは有効、期限ちょうどから無効(= 有効期間は tc.want)。
+			if _, err := e.ticket.Verify(ticket, fixedNow.Add(tc.want-time.Second)); err != nil {
+				t.Errorf("ticket must be valid just before %v: %v", tc.want, err)
 			}
-			if got := calls[0].In.ExpireTime.Sub(fixedNow); got != tc.want {
-				t.Errorf("token TTL = %v, want %v", got, tc.want)
+			if _, err := e.ticket.Verify(ticket, fixedNow.Add(tc.want)); err == nil {
+				t.Errorf("ticket must expire after %v", tc.want)
+			}
+			if want := fixedNow.Add(tc.want).Format(time.RFC3339); b["expiresAt"] != want {
+				t.Errorf("expiresAt = %v, want %s", b["expiresAt"], want)
 			}
 		})
 	}

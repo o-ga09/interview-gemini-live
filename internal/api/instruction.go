@@ -73,7 +73,7 @@ func missingRequirement(d skill.Definition, v profileView) string {
 }
 
 // buildSystemInstruction は Live API のシステムインストラクションを組み立てる(合成は skill.Compose)。
-// 内容はブラウザへ返さない(エフェメラルトークンに固定する)。
+// 内容はブラウザへ返さない。Live プロキシがサーバー内で Vertex AI の setup に載せる。
 func buildSystemInstruction(name string, d skill.Definition, v profileView) string {
 	in := skill.ComposeInput{Name: name, Def: d}
 	if prof, err := json.MarshalIndent(v, "", "  "); err == nil && string(prof) != "{}" {

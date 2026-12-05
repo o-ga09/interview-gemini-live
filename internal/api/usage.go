@@ -96,7 +96,7 @@ func (s *Server) usage(ctx context.Context, from, to time.Time, month string, no
 	return res, nil
 }
 
-// liveTokenTTL はエフェメラルトークンの有効期間(= 1 セッションが使える最長時間)。最大時間の設定があれば短くする。
+// liveTokenTTL は Live プロキシ接続チケットの有効期間(= 1 セッションが使える最長時間)。最大時間の設定があれば短くする。
 func (s *Server) liveTokenTTL() time.Duration {
 	if s.cfg.MaxSession > 0 && s.cfg.MaxSession < liveTokenTTL {
 		return s.cfg.MaxSession

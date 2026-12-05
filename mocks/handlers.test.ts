@@ -29,11 +29,11 @@ describe("health", () => {
 });
 
 describe("sessions", () => {
-  it("作成するとトークンが返り、一覧の先頭に active で載る", async () => {
+  it("作成すると接続チケットが返り、一覧の先頭に active で載る", async () => {
     const res = await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id });
     expect(res.status).toBe(201);
     const created = await res.json();
-    expect(created.token).toMatch(/^auth_tokens\//);
+    expect(created.token).toMatch(/^v1\./);
 
     const list = await (await call("GET", "/api/sessions")).json();
     expect(list.items[0]).toMatchObject({ id: created.sessionId, status: "active", endedAt: null });

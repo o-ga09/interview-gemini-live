@@ -121,9 +121,9 @@ export const handlers = [
     return HttpResponse.json(
       {
         sessionId: id,
-        token: `auth_tokens/mock-${id}`,
+        token: `v1.${id}.mock-ticket`,
         model: session.model,
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
       },
       { status: 201 },
     );

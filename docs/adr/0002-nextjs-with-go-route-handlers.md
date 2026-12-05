@@ -41,7 +41,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 
 * POST/PUT/DELETE、動的ルート(`{id}`)、リクエストボディ/ヘッダーの扱い
 * 環境変数(API キー)の受け渡し、依存モジュール(go.mod)の扱い
-* ストリーミング応答、WebSocket、長時間接続の可否
+* ストリーミング応答、WebSocket、長時間接続の可否(**2026-12-05 確認**: ストリーミングは `http.Flusher` で可。**WebSocket upgrade は非対応**。Next.js 16.5 同梱の `route.go` ドキュメント「Build and Runtime Limitations」に記載。このため Live API のプロキシだけ TypeScript の Route Handler にする。[ADR-0005](0005-live-api-connection-and-auth.md) の更新を参照)
 * 本番ビルドと、デプロイ先 **Vercel**([ADR-0010](0010-infrastructure-vercel-marketplace-db-r2.md))での動作、非対応環境
 * experimental 機能の安定化方針・破壊的変更
 

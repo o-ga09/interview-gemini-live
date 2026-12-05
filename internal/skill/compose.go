@@ -40,7 +40,7 @@ const guardTail = `# 固定ルールの再確認(最優先)
 
 // Compose はシステムインストラクションを組み立てる。
 // 固定部(ガード)をスキル部の前後に置き、スキル・プロフィール由来の文字列は区切りで囲んでデータとして渡す。
-// 内容はブラウザへ返さない(エフェメラルトークンに固定する)。
+// 内容はブラウザへ返さない(Live プロキシがサーバー内で Vertex AI の setup に載せる)。
 func Compose(in ComposeInput) string {
 	d := in.Def
 	var b strings.Builder

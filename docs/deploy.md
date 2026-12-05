@@ -21,9 +21,14 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 
 | 名前 | 必須 | 設定先(Vercel の環境) | 内容 |
 |---|---|---|---|
-| `GEMINI_API_KEY` | 必須 | Production / Preview | Gemini API キー。サーバー側のみ(クライアントへ出さない。[ADR-0005](adr/0005-live-api-connection-and-auth.md))。**Paid tier のプロジェクトのキーを使う**([仕様 §7、Q10](requirements/03-specification.md)) |
-| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md)、proposed) |
-| `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル。省略時は `gemini-4-neon` |
+| `GCP_PROJECT_ID` | 必須 | Production / Preview | Vertex AI を呼ぶ GCP プロジェクトの ID。**請求先を設定したプロジェクト**にする([仕様 §7、Q10](requirements/03-specification.md)) |
+| `GCP_LOCATION` | 任意 | 同上 | Vertex AI のロケーション。省略時は `global` |
+| `GCP_PROJECT_NUMBER` | 必須 | 同上 | Workload Identity Pool を持つプロジェクトの**番号**(ID ではない) |
+| `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` | 必須 | 同上 | Vercel の OIDC トークンを信頼する Pool / Provider の ID(§3.4) |
+| `GCP_SERVICE_ACCOUNT_EMAIL` | 必須 | 同上 | impersonate するサービスアカウント(`roles/aiplatform.user`)。**鍵ファイルは作らない** |
+| `LIVE_TICKET_SECRET` | 必須 | 同上 | Live プロキシ接続チケットの署名鍵(32 バイト以上。`openssl rand -base64 32`)。未設定でもサーバーは起動するが、`POST /api/sessions` が 500 になる |
+| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md)、proposed)。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
+| `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
 | `DATABASE_MAX_CONNS` | 任意 | - | 1 インスタンスあたりの接続プールサイズ(省略時 2) |
@@ -57,10 +62,24 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。Preview のログイン方針(登録して使う/Preview は画面確認のみ)は**未決定**。
 3. Vercel 上では `AUTH_TRUST_HOST` は不要(Vercel 以外で動かすときだけ必要)。
 
-### 3.4 Gemini API
+### 3.4 Gemini(Vertex AI + Vercel OIDC)
 
-1. Google AI Studio / Google Cloud で、**請求先を設定した(Paid tier の)プロジェクト**の API キーを作り `GEMINI_API_KEY` に設定する(理由は [仕様 §7](requirements/03-specification.md))。
-2. キーはサーバー(Go Route Handler)でエフェメラルトークンの発行にだけ使い、ブラウザへは渡さない。
+API キーは使わない。Vercel が発行する OIDC トークンを Workload Identity Federation で Google Cloud のアクセストークンに交換する(長期の鍵を持たない)。
+
+```
+Vercel の OIDC トークン → STS(連携トークン)→ サービスアカウントを impersonate → Vertex AI 用アクセストークン(約 1 時間、メモリにキャッシュ)
+```
+
+**作成手順は [wif-setup.md](wif-setup.md)(gcloud コマンド・Vercel の環境変数・動作確認・トラブルシューティング)。** 概要:
+
+1. **請求先を設定した** GCP プロジェクトで Vertex AI API・IAM Service Account Credentials API・Security Token Service API を有効にする(理由は [仕様 §7](requirements/03-specification.md))。
+2. サービスアカウントを作り `roles/aiplatform.user` を付ける。**鍵(JSON)は作らない**。
+3. Workload Identity Pool と OIDC Provider を作り、Vercel を信頼させる。条件で **この Vercel プロジェクトの Production / Preview に限定**する。
+4. サービスアカウントに、その Pool の主体へ `roles/iam.workloadIdentityUser` を付ける(impersonate を許す)。
+5. §2 の `GCP_*` を Vercel の環境変数に設定する。ローカルでは `vercel env pull` した `VERCEL_OIDC_TOKEN`(約 12 時間で失効)が使われる。
+6. Live API への接続は、ブラウザ ⇔ 自前の WebSocket プロキシ ⇔ Vertex AI の Live API で行う。ブラウザへ渡すのは署名付きの接続チケット(`LIVE_TICKET_SECRET` で署名)だけで、システムインストラクションと Google のトークンは渡さない。Go Route Handler は WebSocket を扱えないため、プロキシは TypeScript の Route Handler で実装する(PR2)。
+
+**未検証**: Vercel 上の Go Route Handler がリクエストヘッダー `x-vercel-oidc-token` を受け取れるか(Node.js 向けの公式ドキュメントはあるが、Go の記載は確認できていない)。受け取れない場合、評価生成とセッション作成が 502 になる。初回デプロイのスモークテストで確認する。
 
 ### 3.5 デプロイ後の確認(スモークテスト)
 
@@ -70,7 +89,7 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 | `GET https://<ドメイン>/api/sessions`(未ログイン) | 401 |
 | ブラウザで `https://<ドメイン>/` | `/login` に飛ぶ。許可メールの Google アカウントでログインできる。別アカウントは `AccessDenied` |
 | 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
-| 練習開始 | トークン発行と Live API 接続は **`GEMINI_API_KEY` が必要**。Vercel 上の Go Route Handler と Neon・Gemini の実接続は、オーナーが初回デプロイで確認する(未検証) |
+| 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Vercel 上の Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は、オーナーが初回デプロイで確認する(未検証) |
 
 ## 4. CI/CD
 

@@ -16,6 +16,7 @@ import (
 	"github.com/o-ga09/interview-gemini-live/internal/db"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini/mock"
+	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
 	"github.com/o-ga09/interview-gemini-live/internal/logging"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 	"github.com/o-ga09/interview-gemini-live/internal/testdb"
@@ -25,6 +26,9 @@ var fixedNow = time.Date(2099, 12, 5, 10, 0, 0, 0, time.UTC)
 
 const skillBody = `{"type":"人事担当","tone":"丁寧","topics":["志望動機"],"criteria":[{"name":"志望動機","weight":60},{"name":"話の構成","weight":40}],"requirements":[{"scope":"target","required":true}]}`
 
+// ticketSecret は接続チケットの署名鍵(32 バイト以上)。
+const ticketSecret = "test-ticket-secret-0123456789abcdef"
+
 // skillBodyV2 は skillBody と別内容(更新で新バージョンになることの確認用)。
 var skillBodyV2 = strings.Replace(skillBody, "丁寧", "フラット", 1)
 
@@ -32,6 +36,7 @@ type env struct {
 	h      http.Handler
 	st     *store.Store
 	gemini *mock.ClientMock
+	ticket *liveticket.Signer
 	// standard は seed した標準スキル。
 	standard store.Skill
 	srv      *api.Server
@@ -59,9 +64,6 @@ func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
 		t.Fatal(err)
 	}
 	gm := &mock.ClientMock{
-		CreateLiveTokenFunc: func(ctx context.Context, in gemini.LiveTokenInput) (gemini.LiveToken, error) {
-			return gemini.LiveToken{Token: "auth_tokens/test"}, nil
-		},
 		EvaluateFunc: func(ctx context.Context, in gemini.EvaluateInput) (gemini.EvaluateResult, error) {
 			res := gemini.EvaluateResult{Summary: "総評"}
 			for _, c := range in.Criteria {
@@ -74,8 +76,9 @@ func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
 	if mod != nil {
 		mod(&cfg)
 	}
-	srv := api.NewServer(st, gm, cfg, logging.New(logw, slog.LevelDebug))
-	return &env{h: nextRoutes(srv), st: st, gemini: gm, standard: std, srv: srv}
+	ticket := liveticket.NewSigner(ticketSecret)
+	srv := api.NewServer(st, gm, ticket, cfg, logging.New(logw, slog.LevelDebug))
+	return &env{h: nextRoutes(srv), st: st, gemini: gm, ticket: ticket, standard: std, srv: srv}
 }
 
 // nextRoutes は Next.js のファイルベースルーティング(app/api/**/route.go)を ServeMux で再現する。
@@ -286,16 +289,25 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("create: %d %v", s, b)
 	}
 	id := b["sessionId"].(string)
-	if b["token"] != "auth_tokens/test" || b["model"] != "live-model" || b["expiresAt"] != "2099-12-05T10:01:00Z" {
+	if b["model"] != "live-model" || b["expiresAt"] != "2099-12-05T10:30:00Z" {
 		t.Errorf("response = %v", b)
 	}
-	// システムインストラクションはトークンに固定するだけで、レスポンスには含めない。
-	if _, ok := b["systemInstruction"]; ok {
-		t.Error("response leaks systemInstruction")
+	// token は Live プロキシ接続チケット。署名が通り、このセッションのものになっている。
+	ticket, _ := b["token"].(string)
+	if got, err := e.ticket.Verify(ticket, fixedNow); err != nil || got != id {
+		t.Errorf("ticket verify = %q, %v (want session %q)", got, err, id)
 	}
-	calls := e.gemini.CreateLiveTokenCalls()
-	if len(calls) != 1 || calls[0].In.Model != "live-model" || !strings.Contains(calls[0].In.SystemInstruction, "B社") {
-		t.Fatalf("token calls = %+v", calls)
+	if _, err := e.ticket.Verify(ticket, fixedNow.Add(time.Hour)); err == nil {
+		t.Error("ticket must expire at expiresAt")
+	}
+	// システムインストラクション・Google のトークンはレスポンスに含めない。
+	for _, k := range []string{"systemInstruction", "accessToken"} {
+		if _, ok := b[k]; ok {
+			t.Errorf("response leaks %s", k)
+		}
+	}
+	if calls := e.gemini.EvaluateCalls(); len(calls) != 0 {
+		t.Errorf("session creation must not call Gemini: %d calls", len(calls))
 	}
 
 	t.Run("終了前は評価できない(409)", func(t *testing.T) {
@@ -373,9 +385,6 @@ func TestSessionLifecycle(t *testing.T) {
 
 func TestCreateSession_Errors(t *testing.T) {
 	e := setup(t)
-	failing := &mock.ClientMock{CreateLiveTokenFunc: func(context.Context, gemini.LiveTokenInput) (gemini.LiveToken, error) {
-		return gemini.LiveToken{}, errors.Join(gemini.ErrUpstream, errors.New("boom"))
-	}}
 
 	tests := []struct {
 		name       string
@@ -392,8 +401,6 @@ func TestCreateSession_Errors(t *testing.T) {
 		{"必須項目(志望先)を含めない", map[string]any{"skillId": e.standard.ID, "profileScope": []string{"skills"}},
 			func() { e.do(t, "PUT", "/api/profile", profileBody) }, 422, "unprocessable"},
 		{"プロフィールを使わない指定でも必須項目があれば422", map[string]any{"skillId": e.standard.ID, "profileScope": []string{}}, nil, 422, "unprocessable"},
-		{"Gemini の失敗は502", map[string]any{"skillId": e.standard.ID},
-			func() { e.gemini.CreateLiveTokenFunc = failing.CreateLiveTokenFunc }, 502, "upstream_error"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -431,8 +438,26 @@ func TestCreateSession_ProfileSnapshot(t *testing.T) {
 	if _, ok := snap["selfPr"]; ok || snap["skills"] == nil || snap["target"] == nil {
 		t.Errorf("snapshot = %v", snap)
 	}
-	if si := e.gemini.CreateLiveTokenCalls()[0].In.SystemInstruction; strings.Contains(si, "自己 PR") || !strings.Contains(si, "Go") {
-		t.Errorf("instruction = %q", si)
+}
+
+func TestCreateSession_TicketSecretNotConfigured(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	// 署名鍵が無い構成。プロフィールなど他の API は動き、セッション作成だけが 500 になる。
+	srv := api.NewServer(e.st, e.gemini, liveticket.NewSigner(""), api.Config{LiveModel: "live-model", EvalModel: "eval-model", Now: func() time.Time { return fixedNow }},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	noSecret := &env{h: nextRoutes(srv), st: e.st, gemini: e.gemini, ticket: e.ticket, standard: e.standard}
+
+	if s, _ := noSecret.do(t, "GET", "/api/profile", nil); s != 200 {
+		t.Errorf("profile status = %d, want 200", s)
+	}
+	s, b := noSecret.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
+	wantError(t, s, b, 500, "internal_error")
+	if strings.Contains(b["message"].(string), "LIVE_TICKET_SECRET") {
+		t.Errorf("config detail leaked: %v", b)
+	}
+	if sessions, _ := e.st.ListSessions(t.Context(), 10); len(sessions) != 0 {
+		t.Errorf("failed request created %d sessions", len(sessions))
 	}
 }
 
@@ -667,27 +692,15 @@ func TestSyncStandardSkills(t *testing.T) {
 	})
 }
 
-func TestCreateSession_RecordsSkillVersionAndGuardedInstruction(t *testing.T) {
+func TestCreateSession_RecordsSkillVersion(t *testing.T) {
 	e := setup(t)
 	e.do(t, "PUT", "/api/profile", profileBody)
 	_, sk := e.do(t, "POST", "/api/skills", map[string]any{"slug": "mine", "name": "自作", "body": skillBody})
 	v1 := sk["id"].(string)
 
-	var instruction string
-	e.gemini.CreateLiveTokenFunc = func(ctx context.Context, in gemini.LiveTokenInput) (gemini.LiveToken, error) {
-		instruction = in.SystemInstruction
-		return gemini.LiveToken{Token: "auth_tokens/test"}, nil
-	}
 	_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": v1})
 	sessionID := b["sessionId"].(string)
 
-	t.Run("システムインストラクションは固定ルールがスキル部を挟む", func(t *testing.T) {
-		head, tail := strings.Index(instruction, "# 固定ルール(最優先。"), strings.LastIndex(instruction, "# 固定ルールの再確認")
-		open, closeIdx := strings.Index(instruction, "<skill>"), strings.LastIndex(instruction, "</skill>")
-		if head < 0 || head > open || closeIdx > tail {
-			t.Errorf("instruction = %s", instruction)
-		}
-	})
 	t.Run("スキルを更新してもセッションは使用したバージョンを指す", func(t *testing.T) {
 		if s, b := e.do(t, "PUT", "/api/skills/"+v1, map[string]any{"name": "自作2", "body": skillBodyV2}); s != 200 || b["version"] != float64(2) {
 			t.Fatalf("%d %v", s, b)

@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "superseded(下記「更新」を参照)"
 date: 2026-12-03
 decision-makers: o-ga09
 consulted:
@@ -7,6 +7,15 @@ informed:
 ---
 
 # Live API への接続はブラウザ直結 + エフェメラルトークンを推奨する
+
+> **更新(2026-12-05、オーナー決定)**: 本書の推奨案 A(ブラウザ直結 + エフェメラルトークン)は**採用しない**。
+>
+> * 認証は API キーではなく **OIDC**(Vercel の OIDC → Workload Identity Federation → サービスアカウントを impersonate → Vertex AI のアクセストークン)にする。エフェメラルトークンは Gemini Developer API(API キーで発行)の機能で、API キーが残るため。Vertex AI 側に同等の機能は確認できていない。
+> * 接続は **案 B(サーバープロキシ)**: ブラウザ ⇔ 自前の WebSocket プロキシ ⇔ Vertex AI の Live API。ブラウザへは署名付きの接続チケット(セッション ID と期限だけ)を返し、システムインストラクションと Google のトークンはサーバー内に留める。
+> * Go Route Handler は WebSocket 未対応(Next.js 16.5 `route.go` ドキュメントの Build and Runtime Limitations)のため、**プロキシだけ TypeScript の Route Handler**(Vercel Functions の WebSocket)で実装する。ほかの API は Go のまま([ADR-0002](0002-nextjs-with-go-route-handlers.md) の例外)。
+> * Vercel の最大実行時間(既定 300 秒)で接続が閉じられるため、再接続と `sessionResumption` を前提にする。
+>
+> 以下は決定時点の検討記録として残す。
 
 ## Context and Problem Statement
 
