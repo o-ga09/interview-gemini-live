@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-05
 decision-makers: o-ga09
 consulted:
@@ -40,7 +40,7 @@ informed:
 
 ## Decision Outcome(案)
 
-> すべて `proposed`。オーナーの決定を待つ。
+> 2026-12-05 にオーナーが承認(accepted)。ただし下の未解決事項は残る。
 >
 > **更新(2026-12-05)**: Gemini の認証が API キーから OIDC(Vertex AI + Workload Identity Federation)に変わり、エフェメラルトークンは使わない([ADR-0005](0005-live-api-connection-and-auth.md) の更新)。以下の「キー」は「Paid tier(請求先設定済み)の GCP プロジェクト」、「エフェメラルトークンの有効期間(`expireTime`)」は「Live プロキシの接続チケットの有効期間」と読み替える。チケットの期限は**再接続を拒むだけ**で、確立済みの WebSocket を打ち切るかは未実装(プロキシで強制する余地はある)。
 

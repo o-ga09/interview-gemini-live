@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-date: 2026-12-04
+status: "accepted"
+date: 2026-12-05
 decision-makers: o-ga09
 consulted:
 informed:
@@ -40,7 +40,7 @@ informed:
 
 ## Decision Outcome(案)
 
-> すべて `proposed`。オーナーの決定を待つ。
+> 2026-12-05 にオーナーが承認(accepted)。ただし下の未解決事項は残る。
 
 * **スナップショット: B3 を提案**。理由: 評価・振り返りは「その時点のプロフィール」で行われたセッションを再現できる必要があり、参照のみ(B1)ではプロフィール編集で過去の評価の根拠が変わる。一方 B2 のみだと同一プロフィールの追跡ができない。スキーマは B3 を許す形で実装済み(`profile_id` は `ON DELETE SET NULL`、`profile_snapshot` は NULL 可)。**スナップショットを必須にするか、取る/取らないを選べるようにするかは未解決**(現状はアプリ層で決める)。副作用として、**プロフィールを削除してもスナップショットは残る**ため、全削除の手順にはセッション削除を含める必要がある。
 * **削除手順(実装済みの範囲)**: `DeleteSession` はセッションと、文字起こし・評価・録音メタデータを `ON DELETE CASCADE` で削除する。`DeleteProfile` はプロフィールを削除する(スナップショットは残る)。R2 上の録音オブジェクトは DB の外なので**別途削除が必要**(`ListExpiredRecordings` で対象を列挙できる。実際の削除処理は録音採用時に実装)。「全データ削除」のエンドポイントと UI は、後に `DELETE /api/data?confirm=delete-all` と S-8 として実装された(下の追記を参照)。

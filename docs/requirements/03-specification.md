@@ -105,7 +105,7 @@ sequenceDiagram
 5. マイク音声(PCM 16bit 16kHz)を送信、応答音声(PCM 24kHz)を再生。入出力の文字起こしを有効にし assistant-ui に反映。
 6. 接続は約 10 分で切れるため、**セッション再開**(`sessionResumption`)と**コンテキスト圧縮**(`contextWindowCompression`)で継続。GoAway 通知を受けたら再接続。再開ハンドルは 2 時間有効。
 7. ユーザーが終了、または時間切れで終了 → 文字起こしを Route Handler に送って保存(§5)。
-8. 評価生成(S-6): **案A** 同一セッション内で最後に評価を話させる / **案B** 終了後に文字起こしを別のテキスト生成呼び出しへ渡す。構造化された評価結果が欲しいため案B を推奨(未確定、§9 Q3)。案B のテキストモデルには、オーナー指定の `gemini-4-neon`(テキスト出力のモデル)を充てる案([ADR-0008](../adr/0008-model-selection.md)、proposed)。**案 B で実装済み**([ADR-0016](../adr/0016-evaluation-after-session.md)、proposed。オーナー確認待ち)。文字起こしを保存しない設定のときは、保存せずに評価の間だけメモリ上の文字起こしを渡す。評価は**本人の振り返り専用**で、共有機能は作らない。
+8. 評価生成(S-6): **案A** 同一セッション内で最後に評価を話させる / **案B** 終了後に文字起こしを別のテキスト生成呼び出しへ渡す。構造化された評価結果が欲しいため案B を推奨(未確定、§9 Q3)。案B のテキストモデルには、オーナー指定の `gemini-4-neon`(テキスト出力のモデル)を充てる案([ADR-0008](../adr/0008-model-selection.md))。**案 B で実装済み**([ADR-0016](../adr/0016-evaluation-after-session.md)。2026-12-05 承認)。文字起こしを保存しない設定のときは、保存せずに評価の間だけメモリ上の文字起こしを渡す。評価は**本人の振り返り専用**で、共有機能は作らない。
 
 異常系: マイク拒否、ネットワーク断(再接続→失敗時は文字起こしまでを保存して終了)、トークン期限切れ(新セッション開始は発行後 1 分以内、等の既定値は公式。調整要否は要確認)。
 
@@ -118,7 +118,7 @@ sequenceDiagram
 - **experimental**。`next.config.ts` の `experimental.goRoutes: true` が必要。**Turbopack** 利用プロジェクトが前提。
 - Go **1.24 以上**が必要。
 - App Router の任意の位置に `route.go` を置く(TypeScript のルートと併存可)。Turbopack がネイティブ実行ファイルへコンパイルし、そのルートパスで配信する。開発中は編集で自動再コンパイル。
-- ブログ記載の例: `package route`、`net/http` のシグネチャ `func GET(w http.ResponseWriter, r *http.Request)`。HTTP メソッド名の関数で定義するとみられるが、POST 等の他メソッド・動的ルート・環境変数の渡し方は実装で確認済み(`internal/api`。API は 1 つのキャッチオール `app/api/[[...path]]/route.go` にまとめ、ルート表で振り分ける。環境変数は Go から読む。[development.md](../development.md))。ストリーミングは可、WebSocket は非対応。**Vercel 本番での実行は未確認**。
+- ブログ記載の例: `package route`、`net/http` のシグネチャ `func GET(w http.ResponseWriter, r *http.Request)`。HTTP メソッド名の関数で定義するとみられるが、POST 等の他メソッド・動的ルート・環境変数の渡し方は実装で確認済み(`internal/api`。API は 1 つのキャッチオール `app/api/[[...path]]/route.go` にまとめ、ルート表で振り分ける。環境変数は Go から読む。[development.md](../development.md))。ストリーミングは可、WebSocket は非対応。Vercel 本番でも動作している(オーナー確認済み)。
 
 ### 4.2 提案 API(HTTP/JSON、Go 実装)
 
@@ -162,7 +162,7 @@ sequenceDiagram
 | Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
 | Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
 
-DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化や保存期間は未決定(§9 Q2)。方針案は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)(proposed)。
+DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化と保存期間は未実装(推奨案を Issue [#44](https://github.com/o-ga09/interview-gemini-live/issues/44)・[#45](https://github.com/o-ga09/interview-gemini-live/issues/45) で扱う。§9 Q2)。方針案は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)。
 
 ## 6. スキル機構
 
@@ -189,7 +189,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 
 ### 6.3 要確認
 
-- スキル形式(YAML/Markdown/JSON)と検証スキーマ。→ **JSON + サーバー側検証の案を実装済み**([ADR-0014](../adr/0014-skill-definition-format.md)、proposed。オーナー確認待ち)。
+- スキル形式(YAML/Markdown/JSON)と検証スキーマ。→ **JSON + サーバー側検証の案を実装済み**([ADR-0014](../adr/0014-skill-definition-format.md)。2026-12-05 承認)。
 - 関数呼び出し(Live API の tool use)をスキルから使わせるか(例: タイマー、質問バンク)。初期は無し案。
 - ユーザー作成スキル内のプロンプトインジェクション/不適切指示への対処。
 
@@ -214,7 +214,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 | 全データ削除 | S-8 の「すべてのデータを削除」(`DELETE /api/data?confirm=delete-all`)で、プロフィール・自作スキル・セッション(文字起こし・評価・プロフィールのスナップショット・録音メタデータを含む)を 1 トランザクションで削除する。標準スキルは残す。**R2 上の録音オブジェクトは消えない**(録音採用時に R2 の削除を実装する。削除した録音の件数は警告ログに残る)。**Neon のバックアップ・PITR に残るかは未確認** |
 | 利用者 | 本人のみ(個人利用)。他人のデータは扱わない |
 | Google 側の取扱い | 公式の料金ページ上、Gemini 4 Live は「製品改善への利用(Used to improve our products)」が Free tier では **Yes**、Paid tier では **No** と記載。個人情報を送るため **Paid tier(請求先設定済みプロジェクト)のキーだけを `GEMINI_API_KEY` に設定する運用を提案**する([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)、オーナー確認前)。コードからキーの tier は判別できない。保持期間など詳細な規約は未確認 |
-| 利用量・コスト | セッションごとの時間と月間の合計を `GET /api/usage` で把握できる(本文は読まない)。1 セッションの最大時間・月間上限は環境変数(`SESSION_MAX_MINUTES` / `MONTHLY_LIMIT_MINUTES`)で設定でき、**値は未決定のため既定は未設定**。月間上限は超過を強制せず、状態(`status`)と警告ログでアラートにする。詳細は [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md) |
+| 利用量・コスト | セッションごとの時間と月間の合計を `GET /api/usage` で把握できる(本文は読まない)。1 セッションの最大時間・月間上限は環境変数(`SESSION_MAX_MINUTES` / `MONTHLY_LIMIT_MINUTES`)で設定でき、既定は未設定(推奨値は [#43](https://github.com/o-ga09/interview-gemini-live/issues/43) で設定)。月間上限は超過を強制せず、状態(`status`)と警告ログでアラートにする。詳細は [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md) |
 
 ## 8. エラー・制限(Live API 由来)
 
@@ -227,13 +227,13 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 
 解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Neon(Postgres、Vercel Marketplace)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
 
-- Q1.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md)、proposed)個人利用でも公開 URL になる以上、アクセス制御は必要か。**ユーザーアカウントは作らない**前提での最小構成。
+- Q1.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md))個人利用でも公開 URL になる以上、アクセス制御は必要か。**ユーザーアカウントは作らない**前提での最小構成。
 - Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。暗号化・保存期間は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ、未決定)DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
-- Q3.(案 B で実装済み・ADR-0016 は proposed)評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
-- Q4.(一部解消: POST・動的ルート・環境変数・ストリーミングは実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))Go Route Handlers の **Vercel での本番ビルド/実行**(関数の最大実行時間、コールドスタート)は可能か。**本番での確認は未実施**。
+- Q3.(案 B で実装済み・ADR-0016)評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
+- Q4.(Go の Vercel 本番での実行は確認済み。POST・動的ルート・環境変数・ストリーミングも実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))残る確認は関数の最大実行時間・コールドスタートの実測のみ。
 - Q5.(解消: 案 B(サーバープロキシ)を 2026-12-05 にオーナーが決定し、実装済み。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))サーバー側録音の要否は Q7 に従う。
-- Q6.(形式は ADR-0014 で案を実装済み・proposed)スキルの記述形式、ツール呼び出し利用の可否。スキル共有(F-13)は共有機能を作らない方針に合わせて見送りでよいか。
+- Q6.(形式は ADR-0014 で案を実装済み)スキルの記述形式、ツール呼び出し利用の可否。スキル共有(F-13)は共有機能を作らない方針に合わせて見送りでよいか。
 - Q7. 録音保存(F-12)を提供するか。提供する場合の保存期間・R2 の公開設定(非公開)・署名付き URL の運用。
 - Q8. **Live API 対応モデルの確定**(オーナー指定の `gemini-4-neon` は Live API 非対応と記載。`gemini-4-live` 等への変更でよいか)。日本語品質は初期実装で評価。
-- Q9.(B3 を実装済み: プロフィールを選んでセッションを作ると `sessions.profile_snapshot` に保存し、参照 `profile_id` も持つ。[ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)、proposed)プロフィールをセッションに「スナップショット」するか、参照にするか。
-- Q10.(一部対応: 利用時間の把握・上限の設定値化・アラートの下地は実装済み。[ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)、proposed)Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか(**上限値は未決定**。通知先も未設計)。
+- Q9.(B3 を実装済み: プロフィールを選んでセッションを作ると `sessions.profile_snapshot` に保存し、参照 `profile_id` も持つ。[ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md))プロフィールをセッションに「スナップショット」するか、参照にするか。
+- Q10.(一部対応: 利用時間の把握・上限の設定値化・アラートの下地は実装済み。[ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか(**上限値は未決定**。通知先も未設計)。

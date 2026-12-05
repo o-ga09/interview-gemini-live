@@ -57,9 +57,9 @@
 ## 5. 未解決事項
 
 - Q1. NF-1 の遅延目標値(例: 1 秒以内)をどう置くか。
-- Q2.(終了後に別のテキストモデルで実装済み・ADR-0016 は proposed)F-9 の評価は Live API の同一セッション内か、終了後に別のテキストモデル(`gemini-4-neon` 案)か(仕様 §3・ADR-0008)。
+- Q2.(終了後に別のテキストモデルで実装済み・ADR-0016)F-9 の評価は Live API の同一セッション内か、終了後に別のテキストモデル(`gemini-4-neon` 案)か(仕様 §3・ADR-0008)。
 - Q3. F-12 録音保存の要否。保存しない場合は「文字起こしのみ」で十分か。
-- Q4.(下地は実装済み: [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)。環境変数で設定でき、既定は未設定)NF-8 の 1 セッション最大時間と月間コスト上限・アラートの値。**値は未決定**。
-- Q5. NF-12 の関数起動遅延(コールドスタート)の許容と、Vercel Functions の最大実行時間内に収まるか。Go Route Handlers の Vercel 本番での動作は未確認(ビルドは `scripts/vercel-build.sh` で Go を取得して通す設計)。
-- Q6.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md)、proposed)NF-13 のアクセス制御方式。
+- Q4.(下地は実装済み: [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)。環境変数で設定でき、既定は未設定)NF-8 の 1 セッション最大時間と月間コスト上限・アラートの値。値の設定は Issue [#43](https://github.com/o-ga09/interview-gemini-live/issues/43)(推奨: 30 分 / 月 300 分)。
+- Q5. NF-12 の関数起動遅延(コールドスタート)の許容と、Vercel Functions の最大実行時間内に収まるか。Go Route Handlers は Vercel 本番で動作している(オーナー確認済み。ビルドは `scripts/vercel-build.sh` で Go を取得して通す)。関数起動遅延と最大実行時間の実測は未了。
+- Q6.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md))NF-13 のアクセス制御方式。
 - Q7. 優先度(Must/Should/Could)はこの案でよいか。

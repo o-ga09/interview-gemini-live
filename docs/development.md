@@ -19,7 +19,7 @@ README から分離した、開発者向けの実装メモ・手元での確認�
 
 ## データベース(Neon Postgres)
 
-接続・マイグレーション方針は [ADR-0011](adr/0011-neon-connection-and-migrations.md)(proposed)。ORM は GORM、マイグレーションは sql-migrate。スキーマは `internal/db/migrations/`(`-- +migrate Up/Down`)、リポジトリ層は `internal/store`。
+接続・マイグレーション方針は [ADR-0011](adr/0011-neon-connection-and-migrations.md)。ORM は GORM、マイグレーションは sql-migrate。スキーマは `internal/db/migrations/`(`-- +migrate Up/Down`)、リポジトリ層は `internal/store`。
 
 ### ローカル(docker)
 
@@ -42,7 +42,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 ## プライバシー・ログ・利用量
 
 - **ログ**: アプリログは構造化(JSON)で、`internal/logging` が個人情報・文字起こし本文・プロンプト・トークンなどを出さない(属性名の遮断 + メールアドレス・電話番号・API キー・認証情報入り URL の伏せ字)。1 リクエスト 1 行(メソッド・パス・ステータス・所要時間)のみ。レベルは `LOG_LEVEL`。
-- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` は**値が未決定のため既定は未設定**(上限なし)。方針は [ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md)(proposed)。
+- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` は既定は未設定(上限なし)。推奨値(30 分 / 300 分)の設定は [#43](https://github.com/o-ga09/interview-gemini-live/issues/43) で扱う。方針は [ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md)。
 - **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)の GCP プロジェクトの Vertex AI を使う運用を提案している(ADR-0015、オーナー確認前)。Gemini の認証は API キーではなく OIDC(Workload Identity Federation。[deploy.md §3.4](deploy.md)、[wif-setup.md](wif-setup.md))。
 - **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](requirements/03-specification.md))。
 
@@ -92,7 +92,7 @@ NEXT_PUBLIC_API_MOCKING=enabled NEXT_PUBLIC_LIVE_ENDPOINT=ws://127.0.0.1:8787 pn
 ## 文書の読み方
 
 1. 要求(なぜ作るか)→ 2. 要件(何を満たすか、優先度)→ 3. 仕様(どう振る舞うか)の順に具体化される。
-2. 技術選定の理由は ADR に分離している。ステータスが `proposed` のものはオーナー未確認。
+2. 技術選定の理由は ADR に分離している。ステータスは [adr/README.md](adr/README.md) を参照。
 3. 推測で埋めずに「**要確認**」「**未解決事項**」として残している箇所がある。決定したら該当文書と ADR を更新する。
 
 ## 出典・前提とした外部情報(2026-12-03 時点で確認)

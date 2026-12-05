@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-date: 2026-12-03
+status: "accepted"
+date: 2026-12-05
 decision-makers: o-ga09
 consulted:
 informed:
@@ -27,7 +27,7 @@ UI の見た目をどう統一するか。オーナーから TaviNikkiy Design S
 
 ## Decision Outcome
 
-Chosen option: "配色のみ差し替え", because オーナー指定のため。具体の配色値(インディゴ主色、コーラル/ティール/バイオレット/アンバー)はワーカーの提案であり、オーナー確認まで **proposed**。
+Chosen option: "配色のみ差し替え", because オーナー指定のため。具体の配色値(インディゴ主色、コーラル/ティール/バイオレット/アンバー)はワーカーの提案であり、2026-12-05 にオーナーが承認した。
 
 詳細: [docs/design/README.md](../design/README.md)、[color-tokens.md](../design/color-tokens.md)
 

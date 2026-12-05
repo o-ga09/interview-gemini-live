@@ -50,7 +50,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 * Good, because 単一リポジトリで UI と API を管理できる
 * Good, because Go の型安全性・実行速度を使える
 * Bad, because experimental で仕様が変わる可能性がある
-* Bad, because 上記「要確認」のうち Vercel 本番での実行が未確認のため、その点は設計が仮置きになる
+* Bad, because Go Route Handler は experimental のため、Next.js の更新で仕様が変わり得る(Vercel 本番での実行は確認済み)
 
 ### Confirmation
 

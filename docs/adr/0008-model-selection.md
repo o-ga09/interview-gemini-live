@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-date: 2026-12-03
+status: "accepted"
+date: 2026-12-05
 decision-makers: o-ga09
 consulted:
 informed:

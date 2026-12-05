@@ -28,7 +28,7 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `GCP_SERVICE_ACCOUNT_EMAIL` | 必須 | 同上 | impersonate するサービスアカウント(`roles/aiplatform.user`)。**鍵ファイルは作らない** |
 | `LIVE_TICKET_SECRET` | 必須 | 同上 | Live プロキシ接続チケットの署名鍵(32 バイト以上。`openssl rand -base64 32`)。プロキシ(TypeScript)と Go で同じ値を使う。未設定でもサーバーは起動するが、`POST /api/sessions` が 500、`GET /api/live` が 500 になる |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview で Deployment Protection を使う場合 | Preview | プロキシから同じデプロイの内部 API を呼ぶためのバイパス値(§3.4)。Protection Bypass for Automation を有効にすると Vercel が設定する |
-| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md)、proposed)。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
+| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md))。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
 | `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
@@ -60,7 +60,7 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 ### 3.3 Google ログイン
 
 1. Google Cloud の OAuth クライアント(Web)の「承認済みのリダイレクト URI」に `https://<本番ドメイン>/api/auth/callback/google` を登録する。
-2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。Preview のログイン方針(登録して使う/Preview は画面確認のみ)は**未決定**。
+2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。**方針(2026-12-05、オーナー)**: Preview でも Google ログインを使う。ブランチごとの登録はせず、本番ドメインのコールバック 1 件だけを Google に登録し、Preview は Auth.js のリダイレクトプロキシ(`AUTH_REDIRECT_PROXY_URL=https://<本番ドメイン>/api/auth`、本番と同じ `AUTH_SECRET`)経由でログインする。実装は未了(Issue 参照)。
 3. Vercel 上では `AUTH_TRUST_HOST` は不要(Vercel 以外で動かすときだけ必要)。
 
 ### 3.4 Gemini(Vertex AI + Vercel OIDC)
@@ -138,9 +138,9 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
 
 ## 6. 未解決・未検証
 
-* Vercel 上での Go Route Handler(experimental)の実行、関数の最大実行時間・コールドスタート(NF-12)は、オーナーが初回デプロイで確認し、結果を ADR-0010 / ADR-0002 に追記する。
+* Go Route Handler の Vercel 本番での実行は確認済み(オーナー)。関数の最大実行時間・コールドスタート(NF-12)の実測は未了。
 * Neon 連携が設定する環境変数名(§2)。
-* Preview でのログイン方針(§3.3)。
+* Preview のログイン(§3.3)の実装(Issue 参照)。
 * R2 の保存日数・録音機能の採否(Q7)。
 
 ## 7. 参考
