@@ -1,0 +1,203 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { resetMockState } from "./handlers";
+import { server } from "./node";
+import { SESSION_COMPLETED, SKILL_STANDARD_HR } from "./fixtures";
+
+const BASE = "http://localhost";
+
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+afterEach(() => {
+  server.resetHandlers();
+  resetMockState();
+});
+afterAll(() => server.close());
+
+function call(method: string, path: string, body?: unknown) {
+  return fetch(`${BASE}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+describe("health", () => {
+  it("200 ok", async () => {
+    const res = await call("GET", "/api/health");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok" });
+  });
+});
+
+describe("sessions", () => {
+  it("作成するとトークンが返り、一覧の先頭に active で載る", async () => {
+    const res = await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id });
+    expect(res.status).toBe(201);
+    const created = await res.json();
+    expect(created.token).toMatch(/^auth_tokens\//);
+
+    const list = await (await call("GET", "/api/sessions")).json();
+    expect(list.items[0]).toMatchObject({ id: created.sessionId, status: "active", endedAt: null });
+  });
+
+  it.each([
+    ["skillId なし", {}, 400],
+    ["存在しないスキル", { skillId: "00000000-0000-4000-8000-000000000000" }, 404],
+  ])("作成: %s", async (_name, body, status) => {
+    expect((await call("POST", "/api/sessions", body)).status).toBe(status);
+  });
+
+  it("プロフィール未入力で profileScope 省略は 422、空配列なら作成できる", async () => {
+    await call("DELETE", "/api/profile");
+    expect((await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id })).status).toBe(
+      422,
+    );
+    const res = await call("POST", "/api/sessions", {
+      skillId: SKILL_STANDARD_HR.id,
+      profileScope: [],
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("ページングは nextCursor で続きを取得できる", async () => {
+    await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id });
+    const first = await (await call("GET", "/api/sessions?limit=1")).json();
+    expect(first.items).toHaveLength(1);
+    expect(first.nextCursor).toBe("1");
+    const second = await (
+      await call("GET", `/api/sessions?limit=1&cursor=${first.nextCursor}`)
+    ).json();
+    expect(second.items[0].id).toBe(SESSION_COMPLETED.id);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("limit 範囲外は 400", async () => {
+    expect((await call("GET", "/api/sessions?limit=0")).status).toBe(400);
+    expect((await call("GET", "/api/sessions?limit=101")).status).toBe(400);
+  });
+
+  it("文字起こし保存 → 評価生成 → 詳細取得 → 削除", async () => {
+    const { sessionId } = await (
+      await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id })
+    ).json();
+
+    // 文字起こし保存前は評価を生成できない
+    expect((await call("POST", `/api/sessions/${sessionId}/evaluation`)).status).toBe(422);
+
+    const saved = await call("POST", `/api/sessions/${sessionId}/transcript`, {
+      status: "completed",
+      endedAt: "2026-12-05T02:00:00Z",
+      turns: [
+        { seq: 0, speaker: "candidate", text: "こんにちは", spokenAt: "2026-12-05T01:59:00Z" },
+      ],
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ status: "completed" });
+
+    // 終了済みへの再保存は 409
+    const again = await call("POST", `/api/sessions/${sessionId}/transcript`, {
+      status: "completed",
+      endedAt: "2026-12-05T02:00:00Z",
+      turns: [],
+    });
+    expect(again.status).toBe(409);
+
+    expect((await call("POST", `/api/sessions/${sessionId}/evaluation`)).status).toBe(201);
+    expect((await call("POST", `/api/sessions/${sessionId}/evaluation`)).status).toBe(409);
+
+    const detail = await (await call("GET", `/api/sessions/${sessionId}`)).json();
+    expect(detail.transcript).toHaveLength(1);
+    expect(detail.evaluation.sessionId).toBe(sessionId);
+
+    expect((await call("DELETE", `/api/sessions/${sessionId}`)).status).toBe(204);
+    expect((await call("GET", `/api/sessions/${sessionId}`)).status).toBe(404);
+  });
+
+  it("transcript の body が不正なら 400", async () => {
+    const res = await call("POST", `/api/sessions/${SESSION_COMPLETED.id}/transcript`, {
+      status: "x",
+    });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("profile", () => {
+  it("削除後は 404、PUT で 201 作成、再 PUT で 200 更新", async () => {
+    expect((await call("DELETE", "/api/profile")).status).toBe(204);
+    expect((await call("GET", "/api/profile")).status).toBe(404);
+    expect((await call("DELETE", "/api/profile")).status).toBe(404);
+
+    const created = await call("PUT", "/api/profile", { selfPr: "A" });
+    expect(created.status).toBe(201);
+    const first = await created.json();
+    expect(first).toMatchObject({ selfPr: "A", skills: [], workHistory: [] });
+
+    const updated = await call("PUT", "/api/profile", { selfPr: "B" });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ id: first.id, selfPr: "B" });
+  });
+});
+
+describe("skills", () => {
+  it("一覧は kind で絞り込める", async () => {
+    const all = await (await call("GET", "/api/skills")).json();
+    expect(all.items).toHaveLength(2);
+    const custom = await (await call("GET", "/api/skills?kind=custom")).json();
+    expect(custom.items).toEqual([]);
+  });
+
+  it("作成 → 更新で version が増え、一覧は最新のみ", async () => {
+    const created = await call("POST", "/api/skills", {
+      slug: "my-skill",
+      name: "自作",
+      body: "本文",
+    });
+    expect(created.status).toBe(201);
+    const v1 = await created.json();
+    expect(v1).toMatchObject({ kind: "custom", version: 1 });
+
+    const updated = await call("PUT", `/api/skills/${v1.id}`, { name: "自作 v2", body: "本文2" });
+    expect(updated.status).toBe(200);
+    const v2 = await updated.json();
+    expect(v2).toMatchObject({ slug: "my-skill", version: 2 });
+    expect(v2.id).not.toBe(v1.id);
+
+    const custom = await (await call("GET", "/api/skills?kind=custom")).json();
+    expect(custom.items).toHaveLength(1);
+    expect(custom.items[0].id).toBe(v2.id);
+  });
+
+  it.each([
+    ["slug 形式不正", { slug: "Bad Slug", name: "n", body: "b" }, 400],
+    ["name なし", { slug: "ok", body: "b" }, 400],
+    ["slug 重複", { slug: "hr-general", name: "n", body: "b" }, 409],
+  ])("作成: %s", async (_name, body, status) => {
+    expect((await call("POST", "/api/skills", body)).status).toBe(status);
+  });
+
+  it("標準スキルの更新・削除は 403", async () => {
+    expect(
+      (await call("PUT", `/api/skills/${SKILL_STANDARD_HR.id}`, { name: "n", body: "b" })).status,
+    ).toBe(403);
+    expect((await call("DELETE", `/api/skills/${SKILL_STANDARD_HR.id}`)).status).toBe(403);
+  });
+
+  it("セッションから参照中の自作スキルの削除は 409", async () => {
+    const skill = await (
+      await call("POST", "/api/skills", { slug: "used", name: "n", body: "b" })
+    ).json();
+    await call("POST", "/api/sessions", { skillId: skill.id });
+    expect((await call("DELETE", `/api/skills/${skill.id}`)).status).toBe(409);
+  });
+});
+
+describe("data", () => {
+  it("confirm が無いと 400、あれば自作スキル・履歴・プロフィールを消す(標準スキルは残る)", async () => {
+    await call("POST", "/api/skills", { slug: "mine", name: "n", body: "b" });
+    expect((await call("DELETE", "/api/data")).status).toBe(400);
+    expect((await call("DELETE", "/api/data?confirm=delete-all")).status).toBe(204);
+
+    expect((await call("GET", "/api/profile")).status).toBe(404);
+    expect((await (await call("GET", "/api/sessions")).json()).items).toEqual([]);
+    expect((await (await call("GET", "/api/skills")).json()).items).toHaveLength(2);
+  });
+});

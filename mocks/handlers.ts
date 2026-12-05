@@ -1,0 +1,314 @@
+// docs/api/openapi.yaml に沿った MSW ハンドラ(状態はメモリ上。resetMockState() で初期化)。
+// ブラウザ(mocks/browser.ts)とテスト(mocks/node.ts)で共有する。
+import { http, HttpResponse } from "msw";
+import {
+  EVALUATION,
+  PROFILE,
+  SESSION_COMPLETED,
+  SKILL_STANDARD_HR,
+  SKILL_STANDARD_TECH,
+  TRANSCRIPT,
+} from "./fixtures";
+
+type Json = Record<string, unknown>;
+
+type ErrorCode =
+  | "invalid_request"
+  | "forbidden"
+  | "not_found"
+  | "conflict"
+  | "unprocessable"
+  | "upstream_error"
+  | "internal_error";
+
+const MESSAGES: Record<ErrorCode, string> = {
+  invalid_request: "リクエストが不正です。",
+  forbidden: "標準スキルは変更できません。",
+  not_found: "指定されたリソースが見つかりません。",
+  conflict: "リソースが競合しています。",
+  unprocessable: "処理できません。",
+  upstream_error: "外部サービスの呼び出しに失敗しました。",
+  internal_error: "サーバーでエラーが発生しました。",
+};
+
+const STATUS: Record<ErrorCode, number> = {
+  invalid_request: 400,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  unprocessable: 422,
+  upstream_error: 502,
+  internal_error: 500,
+};
+
+function fail(code: ErrorCode, message = MESSAGES[code]) {
+  return HttpResponse.json({ code, message }, { status: STATUS[code] });
+}
+
+interface State {
+  profile: Json | null;
+  skills: Json[];
+  sessions: Json[];
+  transcripts: Map<string, Json[]>;
+  evaluations: Map<string, Json>;
+}
+
+function initialState(): State {
+  return {
+    profile: { ...PROFILE },
+    skills: [{ ...SKILL_STANDARD_HR }, { ...SKILL_STANDARD_TECH }],
+    sessions: [{ ...SESSION_COMPLETED }],
+    transcripts: new Map([[SESSION_COMPLETED.id, TRANSCRIPT.map((t) => ({ ...t }))]]),
+    evaluations: new Map([[SESSION_COMPLETED.id, { ...EVALUATION }]]),
+  };
+}
+
+let state = initialState();
+
+export function resetMockState() {
+  state = initialState();
+}
+
+const now = () => new Date().toISOString();
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+async function readJson(request: Request): Promise<Json | null> {
+  try {
+    const body = await request.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as Json) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isNonEmpty = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+export const handlers = [
+  http.get("*/api/health", () => HttpResponse.json({ status: "ok" })),
+
+  // ---- sessions ----
+  http.post("*/api/sessions", async ({ request }) => {
+    const body = await readJson(request);
+    if (!body || !isNonEmpty(body.skillId)) return fail("invalid_request", "skillId は必須です。");
+    const skill = state.skills.find((s) => s.id === body.skillId);
+    if (!skill) return fail("not_found", "指定されたスキルが見つかりません。");
+    const wantsProfile = !Array.isArray(body.profileScope) || body.profileScope.length > 0;
+    if (wantsProfile && !state.profile) {
+      return fail("unprocessable", "プロフィールが未入力です。");
+    }
+    const id = crypto.randomUUID();
+    const session = {
+      id,
+      skillId: skill.id,
+      model: "gemini-4-live",
+      status: "active",
+      startedAt: now(),
+      endedAt: null,
+    };
+    state.sessions.unshift(session);
+    return HttpResponse.json(
+      {
+        sessionId: id,
+        token: `auth_tokens/mock-${id}`,
+        model: session.model,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+      { status: 201 },
+    );
+  }),
+
+  http.get("*/api/sessions", ({ request }) => {
+    const url = new URL(request.url);
+    const limitParam = url.searchParams.get("limit");
+    const limit = limitParam === null ? 20 : Number(limitParam);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return fail("invalid_request", "limit は 1〜100 の整数で指定してください。");
+    }
+    const offset = Number(url.searchParams.get("cursor") ?? "0");
+    if (!Number.isInteger(offset) || offset < 0)
+      return fail("invalid_request", "cursor が不正です。");
+    const items = state.sessions.slice(offset, offset + limit);
+    const next = offset + limit;
+    return HttpResponse.json({
+      items,
+      nextCursor: next < state.sessions.length ? String(next) : null,
+    });
+  }),
+
+  http.get("*/api/sessions/:id", ({ params }) => {
+    const session = state.sessions.find((s) => s.id === params.id);
+    if (!session) return fail("not_found");
+    return HttpResponse.json({
+      ...session,
+      transcript: state.transcripts.get(session.id as string) ?? [],
+      evaluation: state.evaluations.get(session.id as string) ?? null,
+    });
+  }),
+
+  http.delete("*/api/sessions/:id", ({ params }) => {
+    const idx = state.sessions.findIndex((s) => s.id === params.id);
+    if (idx < 0) return fail("not_found");
+    state.sessions.splice(idx, 1);
+    state.transcripts.delete(params.id as string);
+    state.evaluations.delete(params.id as string);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.post("*/api/sessions/:id/transcript", async ({ params, request }) => {
+    const session = state.sessions.find((s) => s.id === params.id);
+    if (!session) return fail("not_found");
+    const body = await readJson(request);
+    if (
+      !body ||
+      (body.status !== "completed" && body.status !== "aborted") ||
+      !isNonEmpty(body.endedAt) ||
+      !Array.isArray(body.turns)
+    ) {
+      return fail("invalid_request", "status, endedAt, turns は必須です。");
+    }
+    if (session.status !== "active") return fail("conflict", "すでに終了したセッションです。");
+    session.status = body.status;
+    session.endedAt = body.endedAt;
+    state.transcripts.set(session.id as string, body.turns as Json[]);
+    return HttpResponse.json(session);
+  }),
+
+  http.post("*/api/sessions/:id/evaluation", ({ params }) => {
+    const session = state.sessions.find((s) => s.id === params.id);
+    if (!session) return fail("not_found");
+    if (state.evaluations.has(session.id as string))
+      return fail("conflict", "評価は生成済みです。");
+    if ((state.transcripts.get(session.id as string) ?? []).length === 0) {
+      return fail("unprocessable", "文字起こしが無いため評価を生成できません。");
+    }
+    const evaluation = {
+      ...EVALUATION,
+      id: crypto.randomUUID(),
+      sessionId: session.id,
+      createdAt: now(),
+    };
+    state.evaluations.set(session.id as string, evaluation);
+    return HttpResponse.json(evaluation, { status: 201 });
+  }),
+
+  // ---- profile ----
+  http.get("*/api/profile", () =>
+    state.profile ? HttpResponse.json(state.profile) : fail("not_found"),
+  ),
+
+  http.put("*/api/profile", async ({ request }) => {
+    const body = await readJson(request);
+    if (!body) return fail("invalid_request");
+    const created = state.profile === null;
+    const ts = now();
+    state.profile = {
+      workHistory: [],
+      skills: [],
+      education: [],
+      target: {},
+      selfPr: "",
+      ...body,
+      id: (state.profile?.id as string | undefined) ?? crypto.randomUUID(),
+      createdAt: (state.profile?.createdAt as string | undefined) ?? ts,
+      updatedAt: ts,
+    };
+    return HttpResponse.json(state.profile, { status: created ? 201 : 200 });
+  }),
+
+  http.delete("*/api/profile", () => {
+    if (!state.profile) return fail("not_found");
+    state.profile = null;
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  // ---- skills ----
+  http.get("*/api/skills", ({ request }) => {
+    const kind = new URL(request.url).searchParams.get("kind");
+    const latest = new Map<string, Json>();
+    for (const s of state.skills) {
+      const cur = latest.get(s.slug as string);
+      if (!cur || (s.version as number) > (cur.version as number)) latest.set(s.slug as string, s);
+    }
+    const items = [...latest.values()].filter((s) => !kind || s.kind === kind);
+    return HttpResponse.json({ items });
+  }),
+
+  http.post("*/api/skills", async ({ request }) => {
+    const body = await readJson(request);
+    if (
+      !body ||
+      typeof body.slug !== "string" ||
+      !SLUG.test(body.slug) ||
+      !isNonEmpty(body.name) ||
+      !isNonEmpty(body.body)
+    ) {
+      return fail("invalid_request", "slug, name, body を正しく指定してください。");
+    }
+    if (state.skills.some((s) => s.slug === body.slug))
+      return fail("conflict", "slug が重複しています。");
+    const skill = {
+      id: crypto.randomUUID(),
+      slug: body.slug,
+      version: 1,
+      kind: "custom",
+      name: body.name,
+      body: body.body,
+      createdAt: now(),
+    };
+    state.skills.push(skill);
+    return HttpResponse.json(skill, { status: 201 });
+  }),
+
+  http.get("*/api/skills/:id", ({ params }) => {
+    const skill = state.skills.find((s) => s.id === params.id);
+    return skill ? HttpResponse.json(skill) : fail("not_found");
+  }),
+
+  http.put("*/api/skills/:id", async ({ params, request }) => {
+    const skill = state.skills.find((s) => s.id === params.id);
+    if (!skill) return fail("not_found");
+    if (skill.kind === "standard") return fail("forbidden");
+    const body = await readJson(request);
+    if (!body || !isNonEmpty(body.name) || !isNonEmpty(body.body)) {
+      return fail("invalid_request", "name, body は必須です。");
+    }
+    const maxVersion = Math.max(
+      ...state.skills.filter((s) => s.slug === skill.slug).map((s) => s.version as number),
+    );
+    const next = {
+      ...skill,
+      id: crypto.randomUUID(),
+      version: maxVersion + 1,
+      name: body.name,
+      body: body.body,
+      createdAt: now(),
+    };
+    state.skills.push(next);
+    return HttpResponse.json(next);
+  }),
+
+  http.delete("*/api/skills/:id", ({ params }) => {
+    const idx = state.skills.findIndex((s) => s.id === params.id);
+    if (idx < 0) return fail("not_found");
+    const skill = state.skills[idx];
+    if (skill.kind === "standard") return fail("forbidden");
+    if (state.sessions.some((s) => s.skillId === skill.id)) {
+      return fail("conflict", "セッションから参照されているため削除できません。");
+    }
+    state.skills.splice(idx, 1);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  // ---- data ----
+  http.delete("*/api/data", ({ request }) => {
+    if (new URL(request.url).searchParams.get("confirm") !== "delete-all") {
+      return fail("invalid_request", "confirm=delete-all が必要です。");
+    }
+    state.profile = null;
+    state.skills = state.skills.filter((s) => s.kind === "standard");
+    state.sessions = [];
+    state.transcripts.clear();
+    state.evaluations.clear();
+    return new HttpResponse(null, { status: 204 });
+  }),
+];

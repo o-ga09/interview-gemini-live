@@ -122,6 +122,8 @@ sequenceDiagram
 
 ### 4.2 提案 API(HTTP/JSON、Go 実装)
 
+> 詳細な API 仕様は [docs/api/README.md](../api/README.md)(OpenAPI: [openapi.yaml](../api/openapi.yaml))。
+>
 > ルートの形はブログ例(`app/api/hello/route.go` → `/api/hello`)に倣う。メソッド・パラメータの扱いは §4.1 の要確認事項が解消するまで仮置き。
 
 | メソッド/パス | 用途 | 備考 |
