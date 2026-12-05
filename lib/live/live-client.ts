@@ -25,13 +25,12 @@ export type LiveStatus =
 
 export type LiveConnectParams = {
   /** POST /api/sessions が返した Live プロキシの接続チケット */
-  token: string;
-  model: string;
+  ticket: string;
   /** 面接官・自分の発話(文字起こし)を受け取る */
   onTranscript: (event: LiveTranscriptEvent) => void;
   /** 接続中の状態の変化(再接続・切断)を受け取る */
   onStatus?: (status: LiveStatus) => void;
-  /** WebSocket の接続先(テスト用のモックサーバーなど)。省略時は Gemini の公式エンドポイント */
+  /** WebSocket の接続先(テスト用のモックサーバーなど)。省略時は同じオリジンのプロキシ(/api/live) */
   endpoint?: string;
 };
 

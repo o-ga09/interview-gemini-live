@@ -54,14 +54,13 @@ afterEach(async () => {
   await server.close();
 });
 
-function setup(token: string, retryDelaysMs: number[] = [20, 20]) {
+function setup(ticket: string, retryDelaysMs: number[] = [20, 20]) {
   const audio = new FakeAudio();
   const events: LiveTranscriptEvent[] = [];
   const statuses: LiveStatus[] = [];
   const session = new LiveSession(
     {
-      token,
-      model: "gemini-4-live",
+      ticket,
       endpoint: server.url,
       onTranscript: (e) => events.push(e),
       onStatus: (s) => statuses.push(s),
@@ -78,13 +77,11 @@ function setup(token: string, retryDelaysMs: number[] = [20, 20]) {
 }
 
 describe("接続と対話", () => {
-  it("setup(モデル・圧縮)を送って接続し、面接官の最初の発話が文字起こしと音声で届く", async () => {
-    const t = setup("auth_tokens/ok");
+  it("接続チケットでプロキシにつなぎ(setup は送らない)、面接官の最初の発話が文字起こしと音声で届く", async () => {
+    const t = setup("ticket-ok");
     await t.session.start();
     await until(() => t.events.some((e) => e.kind === "turn-end"));
-    expect(server.stats.setups).toEqual([
-      { model: "models/gemini-4-live", handle: null, compression: true },
-    ]);
+    expect(server.stats.setups).toEqual([{ handle: null }]);
     expect(t.text("interviewer")).toContain("本日はよろしくお願いします");
     expect(t.audio.played).toBeGreaterThan(0);
     expect(t.phases()).toEqual(["live"]);
@@ -93,7 +90,7 @@ describe("接続と対話", () => {
   });
 
   it("マイク音声を PCM 16kHz で送ると、自分の発話と次の質問が文字起こしされる", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     await until(() => t.events.some((e) => e.kind === "turn-end"));
     for (let i = 0; i < 3; i++) t.audio.emit(new Int16Array(1600));
@@ -104,7 +101,7 @@ describe("接続と対話", () => {
   });
 
   it("ミュート・一時停止中はマイク音声を送らず、audioStreamEnd を送る", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     t.session.setMicEnabled(false);
     t.audio.emit(new Int16Array(1600));
@@ -128,7 +125,7 @@ describe("接続と対話", () => {
   });
 
   it("割り込み: 再生キューを空にし、そのターンの残りの音声は捨てる。次のターンからは再生する", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     await until(() => t.audio.played > 0); // 面接官が話し始めてから遮る
     t.session.interrupt();
@@ -144,7 +141,7 @@ describe("接続と対話", () => {
   });
 
   it("サーバーからの割り込み(interrupted)で再生キューを空にする", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     // 面接官が話している最中にユーザーが話し始める
     t.audio.emit(new Int16Array(1600));
@@ -155,7 +152,7 @@ describe("接続と対話", () => {
 
 describe("再接続", () => {
   it("GoAway で再開ハンドルを使って新しい接続に切り替え、会話が続く", async () => {
-    const t = setup("auth_tokens/mock-goaway");
+    const t = setup("mock-goaway");
     await t.session.start();
     await until(() => server.stats.setups.length === 2);
     await until(() => t.phases().filter((p) => p === "live").length === 2);
@@ -170,7 +167,7 @@ describe("再接続", () => {
   });
 
   it("突然の切断でも、ハンドルで再開する", async () => {
-    const t = setup("auth_tokens/mock-drop");
+    const t = setup("mock-drop");
     await t.session.start();
     await until(() => server.stats.setups.length === 2);
     await until(() => t.phases().filter((p) => p === "live").length === 2);
@@ -180,7 +177,7 @@ describe("再接続", () => {
   });
 
   it("再接続が続けて失敗したら接続エラー(再試行できる)になり、retry で再び試す", async () => {
-    const t = setup("auth_tokens/mock-dropall", [10, 10]);
+    const t = setup("mock-dropall", [10, 10]);
     await t.session.start();
     await until(() => t.statuses.some((s) => s.phase === "error"));
     const error = t.statuses.find((s) => s.phase === "error");
@@ -195,7 +192,7 @@ describe("再接続", () => {
   });
 
   it("close 後は再接続しない", async () => {
-    const t = setup("auth_tokens/mock-drop");
+    const t = setup("mock-drop");
     await t.session.start();
     t.session.close();
     await new Promise((r) => setTimeout(r, 1200));
@@ -206,13 +203,13 @@ describe("再接続", () => {
 
 describe("エラー", () => {
   it("認証エラー(無効なトークン)は開始失敗(connect-failed)になり、マイクを閉じる", async () => {
-    const t = setup("auth_tokens/invalid");
+    const t = setup("invalid");
     await expect(t.session.start()).rejects.toMatchObject({ kind: "connect-failed" });
     expect(t.audio.closed).toBe(true);
   });
 
   it("マイクを使えない場合は、接続せずに LiveError で失敗する", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     t.audio.denyWith = new LiveError("mic-denied");
     await expect(t.session.start()).rejects.toMatchObject({ kind: "mic-denied" });
     expect(server.stats.connections).toBe(0);
@@ -220,13 +217,13 @@ describe("エラー", () => {
 
   it("接続先に届かない場合は connect-failed", async () => {
     await server.close();
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await expect(t.session.start()).rejects.toMatchObject({ kind: "connect-failed" });
     server = await startMockLiveServer(); // afterEach の close 用
   });
 
   it("面接中にマイクが外れたら、再試行できない接続エラーを通知する", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     t.audio.endMic();
     const error = t.statuses.find((s) => s.phase === "error");
@@ -237,7 +234,7 @@ describe("エラー", () => {
 
   it("再開ハンドルが無いまま切れたら、再試行できない接続エラーになる", async () => {
     // setup 直後(ハンドルが届く前)に切れるケースを、ハンドルを送らないサーバーで再現する
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     (t.session as unknown as { handle: string | null }).handle = null;
     server.dropAll();
@@ -250,7 +247,7 @@ describe("エラー", () => {
 
 describe("割り込みの誤動作", () => {
   it("面接官が話していないときに遮っても、次の発話は捨てない", async () => {
-    const t = setup("auth_tokens/ok");
+    const t = setup("ticket-ok");
     await t.session.start();
     await until(() => t.events.some((e) => e.kind === "turn-end")); // 最初の発話が終わるまで待つ
     t.session.interrupt();

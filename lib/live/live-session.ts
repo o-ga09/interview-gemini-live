@@ -4,7 +4,7 @@ import {
   type LiveServerEvent,
   buildAudioChunk,
   buildAudioStreamEnd,
-  buildSetup,
+  defaultLiveEndpoint,
   liveUrl,
   parseServerMessage,
 } from "./protocol";
@@ -135,7 +135,11 @@ export class LiveSession implements LiveConnection {
 
   private open(): void {
     this.ready = false;
-    const url = liveUrl(this.params.token, this.params.endpoint);
+    const url = liveUrl(
+      this.params.ticket,
+      this.handle,
+      this.params.endpoint ?? defaultLiveEndpoint(globalThis.location),
+    );
     let ws: SocketLike;
     try {
       ws = this.deps.createSocket(url);
@@ -147,7 +151,7 @@ export class LiveSession implements LiveConnection {
     this.ws = ws;
     this.draining = old;
     // 古い接続は新しい接続を張ったあとに閉じる(GoAway の切り替えで会話を途切れさせない)
-    ws.onopen = () => ws.send(buildSetup(this.params.model, this.handle));
+    // setup はプロキシがサーバー内で送る。クライアントは setupComplete を待つだけ。
     ws.onmessage = (e) => void this.onMessage(ws, e);
     // 接続に失敗すると、ブラウザは error のあとに close も出すが、Node(テスト)の WebSocket は error だけのことがある。
     // どちらが先でも 1 回だけ「切れた」として扱う。

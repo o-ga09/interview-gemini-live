@@ -1,45 +1,41 @@
 import { describe, expect, it } from "vitest";
 import {
-  LIVE_ENDPOINT,
   buildAudioChunk,
   buildAudioStreamEnd,
-  buildSetup,
+  defaultLiveEndpoint,
   liveUrl,
   parseDurationMs,
   parseServerMessage,
 } from "./protocol";
 
 describe("liveUrl", () => {
-  it("エフェメラルトークンを access_token に付ける(特殊文字はエンコードする)", () => {
-    const url = new URL(liveUrl("auth_tokens/a b+c"));
-    expect(url.origin + url.pathname).toBe(LIVE_ENDPOINT);
-    expect(url.searchParams.get("access_token")).toBe("auth_tokens/a b+c");
+  it("接続チケットを ticket に付ける(特殊文字はエンコードする)", () => {
+    const url = new URL(liveUrl("v1.a b+c", null, "wss://example.com/api/live"));
+    expect(url.origin + url.pathname).toBe("wss://example.com/api/live");
+    expect(url.searchParams.get("ticket")).toBe("v1.a b+c");
+    expect(url.searchParams.has("resume")).toBe(false);
   });
 
-  it("接続先を差し替えられる(テスト用サーバー)", () => {
-    expect(liveUrl("t", "ws://localhost:8787")).toBe("ws://localhost:8787/?access_token=t");
+  it("再接続ではハンドルを resume に付けて会話を再開する", () => {
+    expect(liveUrl("t", "h-1", "ws://localhost:8787")).toBe(
+      "ws://localhost:8787/?ticket=t&resume=h-1",
+    );
+  });
+
+  it("setup はクライアントから送らない(プロキシがサーバー内で組み立てる)", async () => {
+    const src = await import("./protocol");
+    expect("buildSetup" in src).toBe(false);
   });
 });
 
-describe("buildSetup", () => {
-  it("初回は空の sessionResumption と、スライディングウィンドウの圧縮を送る", () => {
-    expect(JSON.parse(buildSetup("gemini-4-live"))).toEqual({
-      setup: {
-        model: "models/gemini-4-live",
-        sessionResumption: {},
-        contextWindowCompression: { slidingWindow: {} },
-      },
-    });
-  });
-
-  it("再接続ではハンドルを渡して会話を再開する", () => {
-    const setup = JSON.parse(buildSetup("models/gemini-4-live", "h-1")).setup;
-    expect(setup.model).toBe("models/gemini-4-live");
-    expect(setup.sessionResumption).toEqual({ handle: "h-1" });
-  });
-
-  it("システムインストラクションはクライアントから送らない(トークンに固定済み)", () => {
-    expect(buildSetup("m")).not.toContain("systemInstruction");
+describe("defaultLiveEndpoint", () => {
+  it("同じオリジンのプロキシ。https は wss、http は ws", () => {
+    expect(defaultLiveEndpoint({ protocol: "https:", host: "app.example.com" })).toBe(
+      "wss://app.example.com/api/live",
+    );
+    expect(defaultLiveEndpoint({ protocol: "http:", host: "localhost:3000" })).toBe(
+      "ws://localhost:3000/api/live",
+    );
   });
 });
 

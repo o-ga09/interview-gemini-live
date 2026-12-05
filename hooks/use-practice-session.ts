@@ -121,8 +121,7 @@ export function usePracticeSession({
       const created = await api.sessions.create({ skillId, profileScope: scopesFromShare(share) });
       sessionId.current = created.sessionId;
       connection.current = await connectLive({
-        token: created.token,
-        model: created.model,
+        ticket: created.token,
         onTranscript,
         onStatus,
       });

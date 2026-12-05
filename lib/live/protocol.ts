@@ -1,36 +1,34 @@
 /**
- * Gemini Live API(WebSocket)のメッセージの組み立てと解析。副作用は持たない。
+ * 面接官(Live API)との WebSocket のメッセージの組み立てと解析。副作用は持たない。
+ * ブラウザは Gemini に直接つながず、自前のプロキシ(app/api/live/route.ts)に接続チケットでつなぐ(ADR-0005)。
+ * setup(モデル・システムインストラクション・声・文字起こし・再開・圧縮)はプロキシがサーバー内で送るため、
+ * クライアントは setup を送らない(送ってもプロキシが捨てる)。サーバーのメッセージ形式は Live API のもの。
  * 仕様: https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket
- * エフェメラルトークンでは BidiGenerateContentConstrained に access_token で接続する(ADR-0005)。
  */
 
-export const LIVE_ENDPOINT =
-  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
+/** プロキシのパス。 */
+export const LIVE_PROXY_PATH = "/api/live";
 
 /** マイク入力は PCM 16bit 16kHz、応答音声は PCM 16bit 24kHz。 */
 export const INPUT_SAMPLE_RATE = 16000;
 export const OUTPUT_SAMPLE_RATE = 24000;
 export const INPUT_MIME_TYPE = `audio/pcm;rate=${INPUT_SAMPLE_RATE}`;
 
-export function liveUrl(token: string, endpoint: string = LIVE_ENDPOINT): string {
-  const url = new URL(endpoint);
-  url.searchParams.set("access_token", token);
-  return url.toString();
+/** 同じオリジンのプロキシの WebSocket URL(https なら wss、http なら ws)。 */
+export function defaultLiveEndpoint(location: Pick<Location, "protocol" | "host">): string {
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${location.host}${LIVE_PROXY_PATH}`;
 }
 
 /**
- * 最初に送る setup。システムインストラクション・声・文字起こし設定はトークンに固定済み(ADR-0005)なので、
- * クライアントは再接続・長時間化のための設定(sessionResumption / contextWindowCompression)だけを渡す。
- * handle があれば、直前のセッションの続きとして再開する。
+ * プロキシへの接続 URL。ticket は POST /api/sessions の token、resumeHandle は再接続で会話を続けるためのハンドル
+ * (プロキシが setup の sessionResumption に載せる)。
  */
-export function buildSetup(model: string, handle?: string | null): string {
-  return JSON.stringify({
-    setup: {
-      model: model.startsWith("models/") ? model : `models/${model}`,
-      sessionResumption: handle ? { handle } : {},
-      contextWindowCompression: { slidingWindow: {} },
-    },
-  });
+export function liveUrl(ticket: string, resumeHandle: string | null, endpoint: string): string {
+  const url = new URL(endpoint);
+  url.searchParams.set("ticket", ticket);
+  if (resumeHandle) url.searchParams.set("resume", resumeHandle);
+  return url.toString();
 }
 
 export function buildAudioChunk(base64: string): string {

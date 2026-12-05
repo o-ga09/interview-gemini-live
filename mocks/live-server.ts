@@ -1,17 +1,18 @@
-// Gemini Live API(BidiGenerateContentConstrained)を再現したテスト用の WebSocket サーバー。
-// 実 API キーなしで、音声クライアント(lib/live)の接続・再接続・GoAway・文字起こしを検証するために使う。
+// Live プロキシ(app/api/live/route.ts)+ Live API を再現したテスト用の WebSocket サーバー。
+// 接続は ?ticket=<接続チケット>[&resume=<再開ハンドル>]。setup はプロキシ側が送るため、クライアントからは受け取らない。
+// Google Cloud の認証なしで、音声クライアント(lib/live)の接続・再接続・GoAway・文字起こしを検証するために使う。
 // 起動: `pnpm mock:live`(既定 ws://localhost:8787)。アプリは NEXT_PUBLIC_LIVE_ENDPOINT=ws://localhost:8787 で接続する。
 //
-// 再現する範囲: access_token の確認、setup → setupComplete、sessionResumptionUpdate(再開ハンドル)、
+// 再現する範囲: ticket の確認、接続 → setupComplete(setup はプロキシ側なので受け取らない)、sessionResumptionUpdate(再開ハンドル)、
 // ハンドルでの再開、realtimeInput の音声受信、面接官の応答(文字起こしの断片 + 24kHz PCM の音声 + turnComplete)、
 // goAway、interrupted。実際の応答内容・音声・VAD・課金は再現しない。
 //
-// トークンの文字列でシナリオを切り替える(エフェメラルトークンは実際には不透明な文字列):
-//   auth_tokens/mock-goaway   最初の接続で goAway を送り、少しして切断する
-//   auth_tokens/mock-drop     最初の接続を突然切断する(再開で続けられる)
-//   auth_tokens/mock-dropall  接続しても必ずすぐ切断する(再接続が尽きる)
-//   auth_tokens/invalid       認証エラーで閉じる
-// 画面から使うトークンは固定できないため、`GET /__scenario?name=goaway|drop|dropall` で「次に始まるセッション」のシナリオも指定できる。
+// チケットの文字列でシナリオを切り替える(実際のチケットは署名付きの不透明な文字列):
+//   mock-goaway   最初の接続で goAway を送り、少しして切断する
+//   mock-drop     最初の接続を突然切断する(再開で続けられる)
+//   mock-dropall  接続しても必ずすぐ切断する(再接続が尽きる)
+//   invalid       認証エラーで閉じる
+// 画面から使うチケットは固定できないため、`GET /__scenario?name=goaway|drop|dropall` で「次に始まるセッション」のシナリオも指定できる。
 import { createServer, type Server } from "node:http";
 import { pathToFileURL } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -40,8 +41,8 @@ export type MockLiveOptions = {
 };
 
 export type MockLiveStats = {
-  /** 受け取った setup(再開ハンドルの確認用) */
-  setups: Array<{ model: string; handle: string | null; compression: boolean }>;
+  /** 接続ごとの再開ハンドル(プロキシが setup に載せるもの。確認用) */
+  setups: Array<{ handle: string | null }>;
   audioChunks: number;
   audioStreamEnds: number;
   /** 受け取った音声チャンクの MIME タイプ(重複なし) */
@@ -59,11 +60,11 @@ type SessionState = {
 };
 
 const scenarioOfToken = (token: string): Scenario =>
-  token === "auth_tokens/mock-goaway"
+  token === "mock-goaway"
     ? "goaway"
-    : token === "auth_tokens/mock-drop"
+    : token === "mock-drop"
       ? "drop"
-      : token === "auth_tokens/mock-dropall"
+      : token === "mock-dropall"
         ? "dropall"
         : null;
 
@@ -122,8 +123,8 @@ export function startMockLiveServer(opts: MockLiveOptions = {}): Promise<MockLiv
     sockets.add(ws);
     ws.on("close", () => sockets.delete(ws));
     const url = new URL(req.url ?? "/", "http://localhost");
-    const token = url.searchParams.get("access_token") ?? "";
-    if (token === "" || token === "auth_tokens/invalid") {
+    const token = url.searchParams.get("ticket") ?? "";
+    if (token === "" || token === "invalid") {
       ws.close(1008, "invalid token");
       return;
     }
@@ -160,58 +161,55 @@ export function startMockLiveServer(opts: MockLiveOptions = {}): Promise<MockLiv
       s.userChunks = 0;
     };
 
+    // プロキシは接続を受けたらサーバー内で setup を送るので、ここでは接続した時点でセッションを始める
+    const start = () => {
+      const handle: string | null = url.searchParams.get("resume") || null;
+      stats.setups.push({ handle });
+      if (handle) {
+        state = sessions.get(handle) ?? null;
+        if (!state) {
+          ws.close(1007, "unknown session handle");
+          return;
+        }
+      } else {
+        state = {
+          handle: `mock-handle-${++handleSeq}`,
+          turn: 0,
+          userChunks: 0,
+          speaking: false,
+          scenario: pendingScenario ?? scenarioOfToken(token),
+        };
+        pendingScenario = null;
+        sessions.set(state.handle, state);
+      }
+      const live = state;
+      const ready = () => {
+        send({ setupComplete: {} });
+        send({ sessionResumptionUpdate: { newHandle: live.handle, resumable: true } });
+      };
+      // 再開の接続は、ネットワークの遅れを模して少し待ってから応答する
+      if (handle && resumeDelayMs > 0) setTimeout(ready, resumeDelayMs);
+      else ready();
+
+      const first = !handle;
+      if (state.scenario === "dropall") {
+        setTimeout(() => ws.terminate(), 100);
+      } else if (state.scenario === "drop" && first) {
+        setTimeout(() => ws.terminate(), 800);
+      } else if (state.scenario === "goaway" && first) {
+        setTimeout(() => send({ goAway: { timeLeft: "2s" } }), 800);
+        setTimeout(() => ws.close(1000, "goaway"), 2500);
+      }
+      if (first) void speak(INTERVIEWER_LINES[0]);
+    };
+    start();
+
     ws.on("message", (raw) => {
       let msg: Record<string, any>;
       try {
         msg = JSON.parse(raw.toString());
       } catch {
         ws.close(1007, "invalid json");
-        return;
-      }
-
-      if (msg.setup) {
-        const handle: string | null = msg.setup.sessionResumption?.handle ?? null;
-        stats.setups.push({
-          model: msg.setup.model,
-          handle,
-          compression: Boolean(msg.setup.contextWindowCompression),
-        });
-        if (handle) {
-          state = sessions.get(handle) ?? null;
-          if (!state) {
-            ws.close(1007, "unknown session handle");
-            return;
-          }
-        } else {
-          state = {
-            handle: `mock-handle-${++handleSeq}`,
-            turn: 0,
-            userChunks: 0,
-            speaking: false,
-            scenario: pendingScenario ?? scenarioOfToken(token),
-          };
-          pendingScenario = null;
-          sessions.set(state.handle, state);
-        }
-        const live = state;
-        const ready = () => {
-          send({ setupComplete: {} });
-          send({ sessionResumptionUpdate: { newHandle: live.handle, resumable: true } });
-        };
-        // 再開の接続は、ネットワークの遅れを模して少し待ってから応答する
-        if (handle && resumeDelayMs > 0) setTimeout(ready, resumeDelayMs);
-        else ready();
-
-        const first = !handle;
-        if (state.scenario === "dropall") {
-          setTimeout(() => ws.terminate(), 100);
-        } else if (state.scenario === "drop" && first) {
-          setTimeout(() => ws.terminate(), 800);
-        } else if (state.scenario === "goaway" && first) {
-          setTimeout(() => send({ goAway: { timeLeft: "2s" } }), 800);
-          setTimeout(() => ws.close(1000, "goaway"), 2500);
-        }
-        if (first) void speak(INTERVIEWER_LINES[0]);
         return;
       }
 

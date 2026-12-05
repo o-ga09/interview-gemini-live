@@ -91,7 +91,7 @@ Vercel(Production は `main`、PR は Preview)にデプロイする。環境変�
 | `lib/practice-phase.ts` | 画面の状態(準備中 → 接続中 → 面接中 ⇄ 再接続中 → 終了処理中 → 完了 / エラー) |
 | `components/features/practice/transcript-panel.tsx` | 文字起こしを assistant-ui(外部ストア・ランタイム)で表示 |
 
-**実 API キー無しでの検証**: Live API を再現したテスト用サーバー(`mocks/live-server.ts`)がある。
+**Google Cloud の認証なしでの検証**: Live プロキシと Live API を再現したテスト用サーバー(`mocks/live-server.ts`)がある。
 
 ```bash
 pnpm mock:live                       # ws://127.0.0.1:8787 で起動
@@ -100,7 +100,7 @@ NEXT_PUBLIC_API_MOCKING=enabled NEXT_PUBLIC_LIVE_ENDPOINT=ws://127.0.0.1:8787 pn
 # 次に始まるセッションで GoAway / 切断を起こす: curl "http://127.0.0.1:8787/__scenario?name=goaway"(drop / dropall も可)
 ```
 
-`NEXT_PUBLIC_LIVE_ENDPOINT` が無く `NEXT_PUBLIC_API_MOCKING=enabled` のときは、従来どおり台本どおりに話す面接官(`mocks/live.ts`)になる。`pnpm test` には、実際の `LiveSession` をこのサーバーに WebSocket でつなぐテスト(接続・文字起こし・GoAway・切断・再試行・認証エラー)が含まれる。
+`NEXT_PUBLIC_LIVE_ENDPOINT` が無く `NEXT_PUBLIC_API_MOCKING=enabled` のときは、従来どおり台本どおりに話す面接官(`mocks/live.ts`)になる。`pnpm test` には、実際の `LiveSession` をこのサーバーに WebSocket でつなぐテスト(接続・文字起こし・GoAway・切断・再試行・認証エラー)。ブラウザは `/api/live?ticket=…[&resume=…]` に接続し、setup は送らない(プロキシがサーバー内で送る。ADR-0005)が含まれる。
 
 **実 API での確認(オーナー向け)**: 上の「Gemini Live API を試す」の準備のうえ、最新の Chrome で `pnpm dev` → ログイン → プロフィール入力 → S-3 で「この面接官で練習を始める」。次を見てほしい(いずれも**未検証**)。
 
@@ -131,7 +131,7 @@ NEXT_PUBLIC_API_MOCKING=enabled NEXT_PUBLIC_LIVE_ENDPOINT=ws://127.0.0.1:8787 pn
 ## 出典・前提とした外部情報(2026-12-03 時点で確認)
 
 - Next.js 16.5 リリースブログ: <https://nextjs.org/blog/next-16-5>
-- Gemini Live API 概要・WebSocket・エフェメラルトークン・セッション管理: <https://ai.google.dev/gemini-api/docs/live-api>
+- Gemini Live API 概要・WebSocket・セッション管理: <https://ai.google.dev/gemini-api/docs/live-api>
 - 製品としての Gemini Live(API ではなく製品概要): <https://gemini.google/overview/gemini-live/>
 
 外部仕様(特にモデル名・制限・料金)は変わりやすいため、実装前に再確認すること。
