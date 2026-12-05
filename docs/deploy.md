@@ -1,0 +1,125 @@
+# デプロイ手順と環境変数
+
+Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudflare R2(録音を採用する場合のみ)の構成([ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md))。
+
+**この文書は、オーナーが Vercel / Neon / Cloudflare / Google Cloud の画面で行う設定の手順書**です。コード側の変更だけでは本番は動きません。ここに書いた設定は、リポジトリからは自動で行われません。
+
+## 1. 全体像
+
+| 領域 | 内容 |
+|---|---|
+| ビルド | Vercel が `vercel.json` の `buildCommand`(`sh scripts/vercel-build.sh`)を実行する。Go を取得して PATH に通し(ビルドイメージに Go が無いため)、DB マイグレーション(`go run ./cmd/migrate`)を適用してから `pnpm run build` する |
+| 実行 | Next.js(`experimental.goRoutes`)。`/api/**` は Go Route Handler(`app/**/route.go`)、ログインは Auth.js |
+| DB | Neon。Production は `main` ブランチ、Preview は Vercel の Neon 連携が作る `preview/<git ブランチ名>` ブランチ([ADR-0011](adr/0011-neon-connection-and-migrations.md)) |
+| 録音(任意) | Cloudflare R2。非公開バケット + 署名付き URL(§5)。録音機能そのもの(F-12、#17)は未実装 |
+| CI | GitHub Actions(`.github/workflows/ci.yml`、`pull_request` のみ)。lint・型・OpenAPI lint・Vitest・`go vet`・gofmt・Go テスト(Postgres service container)・`pnpm build` |
+| CD | Vercel の Git 連携。PR は Preview、`main` は Production にデプロイされる |
+
+## 2. 環境変数一覧
+
+秘密情報はコミットしない。実値はローカルでは `.env.local`(gitignore 済み)、Vercel では Project Settings > Environment Variables に設定する。雛形は [`.env.example`](../.env.example)。
+
+| 名前 | 必須 | 設定先(Vercel の環境) | 内容 |
+|---|---|---|---|
+| `GEMINI_API_KEY` | 必須 | Production / Preview | Gemini API キー。サーバー側のみ(クライアントへ出さない。[ADR-0005](adr/0005-live-api-connection-and-auth.md))。**Paid tier のプロジェクトのキーを使う**([仕様 §7、Q10](requirements/03-specification.md)) |
+| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md)、proposed) |
+| `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル。省略時は `gemini-4-neon` |
+| `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
+| `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
+| `DATABASE_MAX_CONNS` | 任意 | - | 1 インスタンスあたりの接続プールサイズ(省略時 2) |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 必須 | Production / Preview | Google Cloud の OAuth クライアント(Web)([ADR-0013](adr/0013-google-login-single-owner.md)) |
+| `AUTH_SECRET` | 必須 | Production / Preview | セッション署名用。`openssl rand -base64 32`。Production と Preview で別の値にしてよい |
+| `ALLOWED_EMAIL` | 必須 | Production / Preview | ログインを許可する唯一のメールアドレス |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | 録音採用時のみ | Production(Preview は別バケット推奨) | §5。4 つ全て設定するか、全て空にする(一部だけだとコードがエラーにする) |
+| `NEXT_PUBLIC_API_MOCKING` | **設定しない** | - | `enabled` にすると MSW のモックが有効になる(ローカルでの画面確認用)。**Vercel には設定しないこと** |
+| `TEST_DATABASE_URL` | テスト用 | CI / ローカルのみ | Go の DB テストが使う Postgres。Vercel には設定しない |
+
+Neon 連携が設定する変数名が上表と異なる場合は、Vercel の画面で名前を対応づける(ADR-0011 の「要確認」。**実際の連携の名前は未確認**。2026-12-04 にマイグレーションが Preview ブランチへ適用されたことは確認済み)。
+
+## 3. 初回セットアップ手順(オーナー作業)
+
+### 3.1 Vercel プロジェクト
+
+1. Vercel で GitHub リポジトリ `o-ga09/interview-gemini-live` を Import する。Framework は Next.js(`vercel.json` に指定済み)。Build Command は `vercel.json` が優先されるため上書きしない。
+2. Project Settings > Git で Production Branch が `main` であることを確認する。
+3. Project Settings > Environment Variables に §2 の変数を設定する(Neon の 2 変数は §3.2 で自動設定)。
+4. Settings > Functions で関数のリージョン(Neon と同じリージョン推奨)と最大実行時間を確認する。Hobby / Pro の上限は [ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md) の記載(要再確認)。
+
+### 3.2 Neon(Vercel Marketplace)
+
+1. Vercel の Storage から Neon を追加し、プロジェクトに接続する。`DATABASE_URL` / `DATABASE_URL_UNPOOLED` が設定される。
+2. 連携の設定で「Create database branch for deployment」を Preview で有効にする(Preview が `main` ブランチの DB を触らないようにするため)。
+3. 初回の Production ビルドで、`scripts/vercel-build.sh` が Production(Neon の `main` ブランチ)にマイグレーションを適用する。ビルドログに `migrations applied` が出ることを確認する。
+
+### 3.3 Google ログイン
+
+1. Google Cloud の OAuth クライアント(Web)の「承認済みのリダイレクト URI」に `https://<本番ドメイン>/api/auth/callback/google` を登録する。
+2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。Preview のログイン方針(登録して使う/Preview は画面確認のみ)は**未決定**。
+3. Vercel 上では `AUTH_TRUST_HOST` は不要(Vercel 以外で動かすときだけ必要)。
+
+### 3.4 Gemini API
+
+1. Google AI Studio / Google Cloud で、**請求先を設定した(Paid tier の)プロジェクト**の API キーを作り `GEMINI_API_KEY` に設定する(理由は [仕様 §7](requirements/03-specification.md))。
+2. キーはサーバー(Go Route Handler)でエフェメラルトークンの発行にだけ使い、ブラウザへは渡さない。
+
+### 3.5 デプロイ後の確認(スモークテスト)
+
+| 確認 | 期待 |
+|---|---|
+| `GET https://<ドメイン>/api/health` | `{"status":"ok"}`(認証不要) |
+| `GET https://<ドメイン>/api/sessions`(未ログイン) | 401 |
+| ブラウザで `https://<ドメイン>/` | `/login` に飛ぶ。許可メールの Google アカウントでログインできる。別アカウントは `AccessDenied` |
+| 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
+| 練習開始 | トークン発行と Live API 接続は **`GEMINI_API_KEY` が必要**。Vercel 上の Go Route Handler と Neon・Gemini の実接続は、オーナーが初回デプロイで確認する(未検証) |
+
+## 4. CI/CD
+
+* **CI**(`.github/workflows/ci.yml`): `pull_request` のみで実行(main への push では実行しない)。Postgres 17 の service container で DB テストも実行する。サードパーティ actions はコミット SHA で固定している(更新は Dependabot がまとめて PR にする。`.github/dependabot.yml`)。ワークフローの権限は `contents: read` のみ。長期キーはリポジトリに置かない(Vercel の環境変数に置く)。
+* **CD**: Vercel の Git 連携。PR ごとに Preview、`main` へのマージで Production。デプロイ時のマイグレーションは `scripts/vercel-build.sh`。
+* **推奨(オーナー作業)**: GitHub の Settings > Branches で `main` に保護ルールを付け、`CI / web` を必須チェックにする(CI が落ちた変更が Production に入らないようにする)。
+* **ロールバック**: Vercel の Deployments から過去のデプロイを Promote(Instant Rollback)できる。**DB のマイグレーションは戻らない**ため、マイグレーションは後方互換で書く(ADR-0011)。
+
+## 5. Cloudflare R2(録音を採用する場合のみ)
+
+録音保存(F-12)を採用するかは未決定(仕様 §9 Q7)。採用しない間は **R2 の設定は不要**で、環境変数は空のままにする。採用した場合の下地として、次を用意してある。
+
+* コード: `internal/external/r2`(署名付き URL の発行。PUT / GET / DELETE。外部ライブラリなし)。**API エンドポイントからはまだ呼ばれていない**(録音機能は #17)。
+* 方針([仕様 §7](requirements/03-specification.md)): バケットは**非公開**。ブラウザが録音を署名付き URL で R2 に直接 PUT し、サーバーは音声を経由しない。録音には保存期間(`recordings.expires_at`)を設ける。
+
+### 設定手順(オーナー作業)
+
+1. Cloudflare ダッシュボード > R2 でバケットを作成する(例: `interview-recordings`)。**パブリックアクセス(r2.dev・カスタムドメイン)は有効にしない**。
+2. R2 > Manage API Tokens で、**このバケットに限定した Object Read & Write** の API トークンを作る。表示される Access Key ID / Secret Access Key と、Account ID を `R2_*` に設定する。Secret は再表示できない。
+3. バケットの CORS を設定する(ブラウザからの PUT のため)。
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://<本番ドメイン>"],
+       "AllowedMethods": ["PUT", "GET"],
+       "AllowedHeaders": ["content-type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+4. 期限切れの録音を R2 側でも消すため、バケットのオブジェクトライフサイクルルール(保存日数)を設定する。日数は**未決定**(Q7)。DB 側の `expires_at` と揃えること。
+5. Preview では本番バケットを使わない(別バケット、または R2 を設定しない)。
+
+### 注意
+
+* 署名付き URL は R2 の S3 API ドメイン(`<account>.r2.cloudflarestorage.com`)でのみ使える(カスタムドメインでは使えない、と Cloudflare の docs に記載。採用時に再確認)。
+* 署名付き URL は秘密情報として扱い、ログに出さない。有効期間は短く(分単位)する。
+* オブジェクトキーに個人情報を含めない(セッション ID など不透明な値にする)。
+* 全データ削除(S-8)は DB の行を消すが、**R2 上のオブジェクトは消さない**。録音採用時に R2 の削除を追加する必要がある(ADR-0012)。
+
+## 6. 未解決・未検証
+
+* Vercel 上での Go Route Handler(experimental)の実行、関数の最大実行時間・コールドスタート(NF-12)は、オーナーが初回デプロイで確認し、結果を ADR-0010 / ADR-0002 に追記する。
+* Neon 連携が設定する環境変数名(§2)。
+* Preview でのログイン方針(§3.3)。
+* R2 の保存日数・録音機能の採否(Q7)。
+
+## 7. 参考
+
+* [README](../README.md) / [ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md) / [ADR-0011](adr/0011-neon-connection-and-migrations.md) / [ADR-0013](adr/0013-google-login-single-owner.md)

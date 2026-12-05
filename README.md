@@ -67,6 +67,10 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 
 Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 
+## デプロイ
+
+Vercel(Production は `main`、PR は Preview)にデプロイする。環境変数の一覧、Vercel / Neon / Google OAuth / R2 の設定手順(オーナー作業)、デプロイ後の確認は [docs/deploy.md](docs/deploy.md)。R2 は録音を採用する場合のみ必要で、署名付き URL の下地(`internal/external/r2`)だけを用意してある。
+
 ## ドキュメント
 
 | 文書 | 内容 |
@@ -74,6 +78,7 @@ Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関�
 | [docs/requirements/01-problem-and-needs.md](docs/requirements/01-problem-and-needs.md) | 課題・ペルソナ・要求 |
 | [docs/requirements/02-requirements.md](docs/requirements/02-requirements.md) | 機能要件・非機能要件・優先度 |
 | [docs/requirements/03-specification.md](docs/requirements/03-specification.md) | 画面・セッションの流れ・データ・API 境界・スキル機構・プライバシー・音声保存方針 |
+| [docs/deploy.md](docs/deploy.md) | デプロイ手順(Vercel / Neon / R2)・環境変数一覧・CI/CD |
 | [docs/api/README.md](docs/api/README.md) | API 仕様(OpenAPI は [openapi.yaml](docs/api/openapi.yaml)、モックは `mocks/`) |
 | [docs/design/README.md](docs/design/README.md) | デザイン方針(TaviNikkiy Design System をベースに配色のみ変更) |
 | [docs/design/color-tokens.md](docs/design/color-tokens.md) | 新カラートークン(light / dark)とコントラスト |
