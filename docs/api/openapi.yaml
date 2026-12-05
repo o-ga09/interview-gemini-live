@@ -626,11 +626,79 @@ components:
         body:
           type: string
           description: |
-            スキル定義の本文(ペルソナ・質問観点・進行・評価基準など。仕様 §6)。
-            形式(Markdown + frontmatter 等)は未確定(仕様 §6.3)のため、現時点では文字列として扱う。
+            スキル定義(`SkillDefinition`)の JSON 文字列(ペルソナ・質問観点・進行・評価基準など。仕様 §6、ADR-0014)。
+            作成・更新時にサーバーが検証し、違反は 400(メッセージは `body: ` で始まる)。
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/SkillDefinition"
         createdAt:
           type: string
           format: date-time
+    SkillDefinition:
+      type: object
+      description: |
+        `Skill.body` の JSON の中身。未知のキーは無視する。重みの合計は 100(ADR-0014)。
+      required: [type, tone, criteria]
+      properties:
+        type:
+          type: string
+          enum: [人事担当, 現場マネージャー, 技術面接官, 圧迫気味]
+        tone:
+          type: string
+          enum: [丁寧, フラット, 厳しめ]
+        voice:
+          type: string
+          enum: [A, B]
+          default: A
+        description:
+          type: string
+          maxLength: 200
+        persona:
+          type: string
+          maxLength: 200
+        topics:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 60
+        phases:
+          type: object
+          description: 各区間の分(0〜120)。合計は 1〜180 分。省略時は 2 / 14 / 3 / 1。
+          properties:
+            intro: { type: number, minimum: 0, maximum: 120 }
+            main: { type: number, minimum: 0, maximum: 120 }
+            questions: { type: number, minimum: 0, maximum: 120 }
+            closing: { type: number, minimum: 0, maximum: 120 }
+        criteria:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [name, weight]
+            properties:
+              id: { type: string }
+              name: { type: string, minLength: 1, maxLength: 50 }
+              weight: { type: number, minimum: 0, maximum: 100 }
+        extraInstruction:
+          type: string
+          maxLength: 2000
+        requirements:
+          type: array
+          items:
+            type: object
+            required: [scope]
+            properties:
+              scope:
+                $ref: "#/components/schemas/ProfileScope"
+              required: { type: boolean }
+        questionCount:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 8
     CreateSkillRequest:
       type: object
       required: [slug, name, body]
@@ -646,6 +714,9 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/SkillDefinition"
     UpdateSkillRequest:
       type: object
       required: [name, body]
@@ -658,6 +729,9 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/SkillDefinition"
     CreateSessionRequest:
       type: object
       required: [skillId]

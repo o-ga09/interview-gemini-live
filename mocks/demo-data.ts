@@ -7,6 +7,9 @@ import {
   buildPersona,
   serializeSkillDefinition,
 } from "../lib/skill-definition";
+import hrGeneral from "../internal/skill/standard/hr-general.json";
+import pressure from "../internal/skill/standard/pressure.json";
+import techInterview from "../internal/skill/standard/tech-interview.json";
 import { PROFILE } from "./fixtures";
 
 const ID = (n: number) => `0b7b6a0e-8a3c-4a52-9b0e-1d2f3a4b5c${String(n).padStart(2, "0")}`;
@@ -34,70 +37,30 @@ function skill(
   };
 }
 
+// 標準スキルはバックエンドが同梱する定義(internal/skill/standard)をそのまま使う。
+function standardSkill(
+  n: number,
+  slug: string,
+  file: { name: string; definition: unknown },
+): Skill {
+  return {
+    id: ID(n),
+    slug,
+    version: 1,
+    kind: "standard",
+    name: file.name,
+    body: JSON.stringify(file.definition),
+    createdAt: "2026-12-01T00:00:00Z",
+  };
+}
+
 const crit = (names: Array<[string, number]>) =>
   names.map(([name, weight], i) => ({ id: `c${i + 1}`, name, weight }));
 
 export const DEMO_SKILLS: Skill[] = [
-  skill(1, "hr-general", "standard", "一般的な人事面接", {
-    type: "人事担当",
-    tone: "丁寧",
-    voice: "A",
-    description: "志望動機・自己 PR・価値観を中心にした、一般的な一次面接。",
-    topics: ["志望動機", "自己 PR", "強みと弱み", "キャリアの方向性", "逆質問"],
-    phases: { intro: 2, main: 14, questions: 3, closing: 1 },
-    criteria: crit([
-      ["志望動機の一貫性", 30],
-      ["実績の具体性", 30],
-      ["話の構成", 25],
-      ["逆質問の質", 15],
-    ]),
-    extraInstruction: "",
-    requirements: [
-      { scope: "target", required: true },
-      { scope: "workHistory", required: false },
-    ],
-    questionCount: 8,
-  }),
-  skill(2, "tech-interview", "standard", "技術面接", {
-    type: "技術面接官",
-    tone: "フラット",
-    voice: "A",
-    description: "設計判断や障害対応など、技術の深さを掘り下げる面接。",
-    topics: ["設計判断の理由", "トレードオフ", "障害対応", "チーム開発"],
-    phases: { intro: 2, main: 22, questions: 4, closing: 2 },
-    criteria: crit([
-      ["技術的な正確さ", 35],
-      ["設計意図の説明", 30],
-      ["課題解決のプロセス", 20],
-      ["話の構成", 15],
-    ]),
-    extraInstruction: "",
-    requirements: [
-      { scope: "workHistory", required: true },
-      { scope: "skills", required: true },
-    ],
-    questionCount: 8,
-  }),
-  skill(3, "pressure", "standard", "圧迫気味の面接", {
-    type: "圧迫気味",
-    tone: "厳しめ",
-    voice: "A",
-    description: "厳しめの追及に、動じず答える練習をする面接。",
-    topics: ["答えへの反論", "数字の根拠", "離職理由", "想定外の質問"],
-    phases: { intro: 2, main: 14, questions: 3, closing: 1 },
-    criteria: crit([
-      ["冷静さ", 30],
-      ["根拠の提示", 30],
-      ["簡潔さ", 20],
-      ["切り返し", 20],
-    ]),
-    extraInstruction: "",
-    requirements: [
-      { scope: "target", required: true },
-      { scope: "workHistory", required: false },
-    ],
-    questionCount: 8,
-  }),
+  standardSkill(1, "hr-general", hrGeneral),
+  standardSkill(2, "tech-interview", techInterview),
+  standardSkill(3, "pressure", pressure),
   skill(4, "hr-second-job", "custom", "人事面接(転職2社目向け)", {
     type: "人事担当",
     tone: "丁寧",
