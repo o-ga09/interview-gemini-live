@@ -31,6 +31,10 @@ cp .env.example .env.local   # 値を設定(秘密情報はコミットしない
 pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/health が Go で動作
 ```
 
+### ログイン(Google)
+
+本人だけが使えるよう、Auth.js(next-auth v5 beta)の Google ログイン + 許可メールアドレス 1 件で保護している([ADR-0013](docs/adr/0013-google-login-single-owner.md))。`.env.local` に `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` / `AUTH_SECRET`(`openssl rand -base64 32`)/ `ALLOWED_EMAIL` を設定し、Google Cloud の OAuth クライアントの承認済みリダイレクト URI に `http://localhost:3000/api/auth/callback/google` を登録する。
+
 | コマンド | 内容 |
 |---|---|
 | `pnpm lint` / `pnpm format` | oxlint + oxfmt による lint / format(Markdown は対象外) |
