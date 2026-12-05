@@ -11,6 +11,7 @@ import (
 // エラーコード(openapi の Error.code)。
 const (
 	codeInvalidRequest = "invalid_request"
+	codeUnauthorized   = "unauthorized" // 内部 API(Live プロキシ専用)の認証失敗。公開 API の仕様には出ない
 	codeForbidden      = "forbidden"
 	codeNotFound       = "not_found"
 	codeConflict       = "conflict"
@@ -35,6 +36,9 @@ func (e *apiError) Error() string { return e.code + ": " + e.message }
 
 func errBadRequest(msg string) *apiError {
 	return &apiError{http.StatusBadRequest, codeInvalidRequest, msg}
+}
+func errUnauthorized(msg string) *apiError {
+	return &apiError{http.StatusUnauthorized, codeUnauthorized, msg}
 }
 func errForbidden(msg string) *apiError { return &apiError{http.StatusForbidden, codeForbidden, msg} }
 func errNotFound(msg string) *apiError  { return &apiError{http.StatusNotFound, codeNotFound, msg} }

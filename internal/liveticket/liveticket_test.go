@@ -96,4 +96,51 @@ func TestSigner_Sign_Errors(t *testing.T) {
 	}
 }
 
+func TestSigner_ProxyToken(t *testing.T) {
+	s := liveticket.NewSigner(secret)
+	tok, err := s.ProxyToken()
+	if err != nil || tok == "" {
+		t.Fatalf("got %q, %v", tok, err)
+	}
+
+	tests := []struct {
+		name   string
+		signer *liveticket.Signer
+		got    string
+		want   bool
+	}{
+		{"同じ鍵から派生したトークンは通る", liveticket.NewSigner(secret), tok, true},
+		{"別の鍵のトークンは通らない", liveticket.NewSigner("ffffffffffffffffffffffffffffffff"), tok, false},
+		{"空は通らない", s, "", false},
+		{"でたらめは通らない", s, "x", false},
+		{"鍵が未設定なら空同士でも通らない", liveticket.NewSigner(""), "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.signer.VerifyProxyToken(tc.got); got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("TypeScript の Live プロキシ(lib/live/proxy.ts)と同じ値になる", func(t *testing.T) {
+		// openssl dgst -sha256 -hmac <secret> に "live-proxy" を与えた値。lib/live/proxy.test.ts と同じ期待値。
+		const want = "3f990e3ece96ff86d2ecbeac7fb9f24bc4a0ca3e7f984e99833d2dcfaed2c3a6"
+		if tok != want {
+			t.Errorf("ProxyToken = %q, want %q", tok, want)
+		}
+	})
+	t.Run("接続チケットとは別物", func(t *testing.T) {
+		ticket, _ := s.Sign(sessionID, now.Add(time.Hour))
+		if s.VerifyProxyToken(ticket) {
+			t.Error("チケットをプロキシトークンとして使えてはならない")
+		}
+	})
+	t.Run("鍵が未設定ならエラー", func(t *testing.T) {
+		if _, err := liveticket.NewSigner("").ProxyToken(); !errors.Is(err, liveticket.ErrNotConfigured) {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

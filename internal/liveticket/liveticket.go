@@ -7,7 +7,9 @@ package liveticket
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -78,6 +80,27 @@ func (s *Signer) Verify(ticket string, now time.Time) (string, error) {
 		return "", ErrInvalid
 	}
 	return parts[1], nil
+}
+
+// ProxyToken は Live プロキシ(TypeScript)が内部 API を呼ぶための共有トークン。署名鍵から派生させるので、
+// 設定する環境変数は増えない。ブラウザが持つチケットとは別物で、ブラウザには渡さない。
+// 内部 API(システムインストラクションや Google のトークンを返す)をチケットだけで呼べないようにする。
+func (s *Signer) ProxyToken() (string, error) {
+	if err := s.Ready(); err != nil {
+		return "", err
+	}
+	h := hmac.New(sha256.New, s.secret)
+	h.Write([]byte("live-proxy"))
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// VerifyProxyToken は got が ProxyToken と一致するかを、タイミングに依らない比較で返す。未設定なら false。
+func (s *Signer) VerifyProxyToken(got string) bool {
+	want, err := s.ProxyToken()
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 func (s *Signer) mac(payload string) string {

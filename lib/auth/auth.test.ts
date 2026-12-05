@@ -18,12 +18,19 @@ describe("isAllowedEmail", () => {
 });
 
 describe("isPublicPath", () => {
-  it("ログイン関連と health だけ公開", () => {
+  it("ログイン関連と health と Live プロキシの内部 API だけ公開", () => {
     expect(isPublicPath("/login")).toBe(true);
     expect(isPublicPath("/api/auth/callback/google")).toBe(true);
     expect(isPublicPath("/api/health")).toBe(true);
+    expect(isPublicPath("/api/internal/live-setup")).toBe(true);
     expect(isPublicPath("/")).toBe(false);
     expect(isPublicPath("/api/sessions")).toBe(false);
+  });
+
+  it("Live プロキシ本体(/api/live)と他の内部パスはログインが必要", () => {
+    expect(isPublicPath("/api/live")).toBe(false);
+    expect(isPublicPath("/api/internal/other")).toBe(false);
+    expect(isPublicPath("/api/internal/live-setup/extra")).toBe(false);
   });
 });
 
