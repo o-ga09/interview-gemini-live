@@ -67,3 +67,24 @@
 - テーマ切替: OS 設定(`prefers-color-scheme`)に従い、`<html data-theme="light|dark">` で上書き可能(§4 の「要確認」への暫定対応。オーナー確認後に確定)。
 - コンポーネント: `components/ui/`(Button / Card / Input / Badge / Switch)。
 - コントラストは `lib/contrast.test.ts`(Vitest)で light/dark 両方を検証。
+
+## 7. 画面デザインの正本(SSOT)
+
+画面デザインの正本は Claude Artifact「模擬面接アプリ 画面設計」。`design.pen`(Pencil)は使わない。
+
+- リンク: <https://claude.ai/artifact/2zwmB3qmkSqpfaDSjNuL5z>
+- 状態: 画面設計は 2026-12-05 に確定(S-1〜S-8 の全8画面)。以降の変更は Artifact を先に更新する。
+- 構成: 上段に全画面を遷移できる操作用ボード、下段に画面別のレイアウト確認用ボード(練習画面は「準備中」「面接中」の2枚)。
+- 色・文字: [color-tokens.md](color-tokens.md) の値に従う。
+- 実装との食い違い: Artifact を優先し、コード側を合わせる([.claude/rules/screen-implementation.md](../../.claude/rules/screen-implementation.md))。
+
+| ID | 画面 | ボード |
+|---|---|---|
+| S-1 | ホーム | S-1 ホーム |
+| S-2 | プロフィール | S-2 プロフィール |
+| S-3 | スキル選択 | S-3 スキル選択 |
+| S-4 | スキル編集 | S-4 スキル編集 |
+| S-5 | 練習(セッション) | S-5 練習(準備中)/ S-5 練習(面接中) |
+| S-6 | 振り返り | S-6 振り返り |
+| S-7 | 履歴 | S-7 履歴 |
+| S-8 | 設定・プライバシー | S-8 設定・プライバシー |
