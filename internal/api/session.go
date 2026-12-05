@@ -137,7 +137,7 @@ func (s *Server) CreateSession(c *echo.Context) error {
 		Model:                s.cfg.LiveModel,
 		SystemInstruction:    buildSystemInstruction(skill.Name, def, view),
 		NewSessionExpireTime: newSessionExpires,
-		ExpireTime:           now.Add(liveTokenTTL),
+		ExpireTime:           now.Add(s.liveTokenTTL()),
 	})
 	if err != nil {
 		return fromGemini(err, "トークンの発行に失敗しました。時間をおいて再試行してください。")
@@ -153,6 +153,7 @@ func (s *Server) CreateSession(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	s.warnMonthlyUsage(ctx)
 	return c.JSON(http.StatusCreated, map[string]any{
 		"sessionId": sess.ID,
 		"token":     token.Token,

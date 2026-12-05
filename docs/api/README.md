@@ -68,8 +68,11 @@
 | `GET /api/skills/{id}` | スキル取得 | S-3, S-4 | 200 |
 | `PUT /api/skills/{id}` | 自作スキル更新(新バージョン追加) | S-4 | 200 |
 | `DELETE /api/skills/{id}` | 自作スキル削除 | S-4 | 204 |
+| `GET /api/usage?month=YYYY-MM` | 月ごとのセッション利用時間と上限に対する状態(JST、省略時は今月) | (画面は未設計) | 200 |
 | `DELETE /api/data?confirm=delete-all` | 全データ削除 | S-8 | 204 |
 
+> `GET /api/usage` は NF-8(利用量の把握)のために追加した。上限値は未決定のため `limits` は未設定なら null([ADR-0014](../adr/0014-gemini-paid-tier-and-usage-limits.md))。UI は画面設計(Artifact)に無いため未実装(API とクライアントまで)。
+>
 > `DELETE /api/data` は仕様 §4.2 の表に無く、S-8「全データ削除」(F-10、NF-4)のために追加した。不要・別設計にするならレビューで指摘してほしい。
 
 ## セッションの流れ

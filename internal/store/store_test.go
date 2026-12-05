@@ -170,3 +170,86 @@ func TestSessionWithoutSnapshot(t *testing.T) {
 		t.Fatalf("%+v %v", se, err)
 	}
 }
+
+func TestDeleteAll(t *testing.T) {
+	ctx, s := setup(t)
+	std, _ := s.CreateSkillVersion(ctx, "hr", "standard", "人事", "b")
+	custom, _ := s.CreateSkillVersion(ctx, "mine", "custom", "自作", "b")
+	pr, _ := s.CreateProfile(ctx, store.Profile{SelfPR: "pr"})
+	// プロフィールのスナップショット・文字起こし・評価・録音を持つセッション(プロフィールは参照とスナップショットの両方)。
+	se, _ := s.CreateSession(ctx, custom.ID, &pr.ID, json.RawMessage(`{"selfPr":"pr"}`), "m")
+	if _, err := s.AppendTurn(ctx, se.ID, 0, "candidate", "発話"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateEvaluation(ctx, store.Evaluation{SessionID: se.ID, Summary: "良い", Method: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRecording(ctx, se.ID, "rec/1.webm", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRecording(ctx, se.ID, "rec/2.webm", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	keys, err := s.DeleteAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("削除した録音のオブジェクトキーを返す(R2 の削除用)", func(t *testing.T) {
+		if len(keys) != 2 {
+			t.Errorf("keys = %v", keys)
+		}
+	})
+	t.Run("個人データは全て消える", func(t *testing.T) {
+		if _, err := s.GetProfile(ctx, pr.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("profile: %v", err)
+		}
+		if _, err := s.GetSession(ctx, se.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("session (profile_snapshot を含む): %v", err)
+		}
+		if turns, _ := s.ListTurns(ctx, se.ID); len(turns) != 0 {
+			t.Errorf("turns: %v", turns)
+		}
+		if _, err := s.LatestEvaluation(ctx, se.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("evaluation: %v", err)
+		}
+		if ex, _ := s.ListExpiredRecordings(ctx, time.Now().Add(24*time.Hour)); len(ex) != 0 {
+			t.Errorf("recordings: %v", ex)
+		}
+		if list, _ := s.ListSessions(ctx, 10); len(list) != 0 {
+			t.Errorf("sessions: %v", list)
+		}
+	})
+	t.Run("標準スキルだけが残る", func(t *testing.T) {
+		skills, err := s.ListLatestSkills(ctx)
+		if err != nil || len(skills) != 1 || skills[0].ID != std.ID {
+			t.Errorf("skills = %+v, err = %v", skills, err)
+		}
+	})
+	t.Run("再実行しても成功する(空のとき)", func(t *testing.T) {
+		keys, err := s.DeleteAll(ctx)
+		if err != nil || len(keys) != 0 {
+			t.Errorf("keys = %v, err = %v", keys, err)
+		}
+	})
+}
+
+func TestListSessionUsage(t *testing.T) {
+	ctx, s := setup(t)
+	sk, _ := s.CreateSkillVersion(ctx, "hr", "standard", "人事", "b")
+	se, _ := s.CreateSession(ctx, sk.ID, nil, nil, "m")
+	if _, err := s.FinishSession(ctx, se.ID, "completed"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+
+	got, err := s.ListSessionUsage(ctx, now.Add(-time.Hour), now.Add(time.Hour), 10)
+	if err != nil || len(got) != 1 || got[0].ID != se.ID || got[0].EndedAt == nil || got[0].Status != "completed" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// 範囲は [from, to)。範囲外は含まれない。
+	if got, _ := s.ListSessionUsage(ctx, now.Add(time.Hour), now.Add(2*time.Hour), 10); len(got) != 0 {
+		t.Errorf("out of range: %+v", got)
+	}
+}

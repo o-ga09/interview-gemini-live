@@ -32,6 +32,8 @@ tags:
     description: スキル(S-3 / S-4)
   - name: data
     description: データ管理(S-8)
+  - name: usage
+    description: 利用量(NF-8。セッションごとの時間と月間の集計)
 paths:
   /api/health:
     get:
@@ -366,6 +368,36 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: 月ごとのセッション利用量と、上限に対する状態
+      description: |
+        指定した月(JST)に開始したセッションの利用時間を返す。利用時間は面接の長さ(開始〜終了)で、
+        終了前のセッションは現在まで(トークンの有効期間で頭打ち)。文字起こし・プロフィールの本文は含まない。
+        月間上限・1 セッションの最大時間は環境変数で設定する(ADR-0014。値は未決定のため既定は未設定で `null`)。
+        月間上限は超過を強制せず、`status` とサーバーの警告ログでアラートにだけ使う。
+        1 セッションの最大時間は、エフェメラルトークンの有効期間を短くすることで制限する。
+        1 か月に数えるセッションは最大 1000 件。
+      parameters:
+        - name: month
+          in: query
+          description: 対象の月(JST、`YYYY-MM`)。省略時は今月。
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: 利用量
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/InternalError"
   /api/data:
@@ -708,6 +740,61 @@ components:
         endedAt:
           type: [string, "null"]
           format: date-time
+    SessionUsage:
+      type: object
+      required: [sessionId, startedAt, status, durationSeconds]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        startedAt:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/SessionStatus"
+        durationSeconds:
+          type: integer
+          minimum: 0
+    Usage:
+      type: object
+      required: [month, timezone, sessionCount, totalSeconds, sessions, limits, status]
+      properties:
+        month:
+          type: string
+          example: 2026-12
+        timezone:
+          type: string
+          const: Asia/Tokyo
+        sessionCount:
+          type: integer
+          minimum: 0
+        totalSeconds:
+          type: integer
+          minimum: 0
+        sessions:
+          type: array
+          description: 新しい順
+          items:
+            $ref: "#/components/schemas/SessionUsage"
+        limits:
+          type: object
+          required: [maxSessionSeconds, monthlyLimitSeconds, alertRatio]
+          properties:
+            maxSessionSeconds:
+              type: [integer, "null"]
+              description: 1 セッションの最大時間(秒)。未設定(未決定)なら null。
+            monthlyLimitSeconds:
+              type: [integer, "null"]
+              description: 月間の利用時間の上限(秒)。未設定(未決定)なら null。
+            alertRatio:
+              type: number
+              description: 月間上限に対するアラート比率(0 より大きく 1 以下)。既定 0.8 は仮置き。
+        status:
+          type: string
+          enum: [unlimited, ok, warning, exceeded]
+          description: |
+            月間の利用時間と上限の比較。`unlimited`=上限未設定、`warning`=上限×alertRatio 以上、
+            `exceeded`=上限以上。
     SessionList:
       type: object
       required: [items, nextCursor]
