@@ -1,6 +1,7 @@
 import type {
   ApiErrorBody,
   ApiErrorCode,
+  CreateEvaluationRequest,
   CreateSessionRequest,
   CreateSessionResponse,
   CreateSkillRequest,
@@ -13,6 +14,7 @@ import type {
   SessionList,
   Skill,
   UpdateSkillRequest,
+  Usage,
 } from "./types";
 
 /** API がエラーを返したとき(または応答を解釈できなかったとき)の例外。message は画面に表示できる。 */
@@ -86,8 +88,14 @@ export const api = {
       request<CreateSessionResponse>("POST", "/api/sessions", input),
     saveTranscript: (id: string, input: SaveTranscriptRequest) =>
       request<Session>("POST", `/api/sessions/${id}/transcript`, input),
-    createEvaluation: (id: string) => request<Evaluation>("POST", `/api/sessions/${id}/evaluation`),
+    createEvaluation: (id: string, input?: CreateEvaluationRequest) =>
+      request<Evaluation>("POST", `/api/sessions/${id}/evaluation`, input),
     remove: (id: string) => request<void>("DELETE", `/api/sessions/${id}`),
+  },
+  usage: {
+    /** month は YYYY-MM(JST)。省略時は今月 */
+    get: (month?: string) =>
+      request<Usage>("GET", month ? `/api/usage?month=${month}` : "/api/usage"),
   },
   data: {
     removeAll: () => request<void>("DELETE", "/api/data?confirm=delete-all"),

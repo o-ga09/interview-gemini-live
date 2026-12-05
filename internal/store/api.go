@@ -73,9 +73,13 @@ func (s *Store) SaveTranscript(ctx context.Context, id, status string, endedAt t
 }
 
 // DeleteAll はプロフィール・自作スキル・セッション(文字起こし・評価・録音メタデータを含む)を削除する。
-// 標準スキルは残す。R2 上の録音オブジェクトは別途削除が必要。
-func (s *Store) DeleteAll(ctx context.Context) error {
-	return s.q(ctx).Transaction(func(tx *gorm.DB) error {
+// 標準スキルは残す。R2 上の録音オブジェクトは DB の外なので、削除した録音のオブジェクトキーを返す
+// (呼び出し側が R2 から消す。キーを失うと孤立オブジェクトになるため)。
+func (s *Store) DeleteAll(ctx context.Context) (objectKeys []string, err error) {
+	err = s.q(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(`DELETE FROM recordings RETURNING object_key`).Scan(&objectKeys).Error; err != nil {
+			return err
+		}
 		if err := tx.Exec(`DELETE FROM sessions`).Error; err != nil {
 			return err
 		}
@@ -84,4 +88,27 @@ func (s *Store) DeleteAll(ctx context.Context) error {
 		}
 		return tx.Exec(`DELETE FROM profiles`).Error
 	})
+	if err != nil {
+		return nil, err
+	}
+	return objectKeys, nil
+}
+
+// SessionUsage はセッションごとの利用量の算出に必要な列だけを持つ(プロフィールのスナップショットなどは読まない)。
+type SessionUsage struct {
+	ID        string
+	StartedAt time.Time
+	EndedAt   *time.Time
+	Status    string
+}
+
+// ListSessionUsage は [from, to) に開始したセッションを新しい順に最大 limit 件返す。
+func (s *Store) ListSessionUsage(ctx context.Context, from, to time.Time, limit int) ([]SessionUsage, error) {
+	var out []SessionUsage
+	err := s.q(ctx).Table("sessions").
+		Select("id, started_at, ended_at, status").
+		Where("started_at >= ? AND started_at < ?", from, to).
+		Order("started_at DESC, id DESC").Limit(limit).
+		Scan(&out).Error
+	return out, err
 }

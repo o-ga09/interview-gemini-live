@@ -56,6 +56,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB(Neon)+ Cloudflare R2", becaus
 * Vercel Functions は WebSocket を受け付けると公式に記載があるが、接続は関数の最大実行時間に達すると閉じられる(Hobby 300 秒 / Pro 800 秒、公式 docs の記載。上限値は変わりうるため実装前に再確認)。
 * したがって **ブラウザ直結 + エフェメラルトークン(ADR-0005 推奨案 A)と相性が良い**。音声ストリームは Vercel を通らず、関数はトークン発行などの短い HTTP 処理のみになる。
 * サーバープロキシ案 B(Go Route Handler が WebSocket を中継)は、上記の最大実行時間と、Go Route Handlers の WebSocket 対応(公式ブログに記載なし)の二重の制約を受けるため、Vercel では推奨しない。
+* **更新(2026-12-05)**: オーナー決定で認証を OIDC にしたため案 A は採らず、案 B をプロキシだけ TypeScript の Route Handler で実装する(Go Route Handler は WebSocket 未対応と公式 docs で確認)。最大実行時間で切れる前提で再接続する。詳細は [ADR-0005](0005-live-api-connection-and-auth.md) の更新を参照。
 
 ### 要確認(推測しない)
 

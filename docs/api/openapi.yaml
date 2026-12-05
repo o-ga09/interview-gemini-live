@@ -32,6 +32,8 @@ tags:
     description: スキル(S-3 / S-4)
   - name: data
     description: データ管理(S-8)
+  - name: usage
+    description: 利用量(NF-8。セッションごとの時間と月間の集計)
 paths:
   /api/health:
     get:
@@ -54,12 +56,12 @@ paths:
     post:
       tags: [sessions]
       operationId: createSession
-      summary: セッション作成とエフェメラルトークン発行
+      summary: セッション作成と Live プロキシの接続チケット発行
       description: |
-        スキルとプロフィールからシステムインストラクションをサーバー側で組み立て、
-        Gemini の `auth_tokens` でエフェメラルトークンを発行する(`uses: 1`、モデルと設定を固定)。
-        ブラウザはこのトークンで Live API へ WSS 直結する(ADR-0005 案 A)。
-        システムインストラクションの内容はブラウザへ返さない。
+        スキルとプロフィールを検証してセッションを作り、Live プロキシ(`/api/live`、WebSocket。この仕様の対象外)への
+        接続チケットを発行する。ブラウザはこのチケットでプロキシへ接続し、プロキシがサーバー側で
+        Vertex AI の Live API へ接続する。Vertex AI へは Vercel の OIDC(Workload Identity Federation)で認証し、
+        API キーは使わない。システムインストラクションと Google のトークンはブラウザへ返さない。
       requestBody:
         required: true
         content:
@@ -181,8 +183,18 @@ paths:
       summary: "評価を生成する(案 B: 終了後にテキストモデルで生成)"
       description: |
         保存済みの文字起こしとスキルの評価基準から評価を生成して保存する。
+        文字起こしを保存しない設定(opt-in。仕様 §7)のセッションでは、保存済みの文字起こしが無いため、
+        リクエスト本文の `turns`(メモリ上の文字起こし)を評価に使う。`turns` は保存しない。
+        保存済みの文字起こしがあるときは、本文の `turns` は無視する。評価に渡せる文字起こしは 20 万文字まで(超えると 422)。
+        テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが待ち時間を置いて 2 回まで再試行する。
         評価は本人の振り返り専用で、共有機能は無い(ADR-0009)。
-        生成方法は未確定(仕様 §9 Q3)のため `method` に記録する。
+        生成方法(案 B)は ADR-0016(proposed)で、`method` に記録する。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEvaluationRequest"
       responses:
         "201":
           description: 生成した
@@ -190,6 +202,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Evaluation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -366,6 +380,36 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: 月ごとのセッション利用量と、上限に対する状態
+      description: |
+        指定した月(JST)に開始したセッションの利用時間を返す。利用時間は面接の長さ(開始〜終了)で、
+        終了前のセッションは現在まで(トークンの有効期間で頭打ち)。文字起こし・プロフィールの本文は含まない。
+        月間上限・1 セッションの最大時間は環境変数で設定する(ADR-0015。値は未決定のため既定は未設定で `null`)。
+        月間上限は超過を強制せず、`status` とサーバーの警告ログでアラートにだけ使う。
+        1 セッションの最大時間は、Live プロキシの接続チケットの有効期間を短くすることで制限する(再接続を拒む。確立済みの接続を切るかは未実装)。
+        1 か月に数えるセッションは最大 1000 件。
+      parameters:
+        - name: month
+          in: query
+          description: 対象の月(JST、`YYYY-MM`)。省略時は今月。
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: 利用量
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/InternalError"
   /api/data:
@@ -626,11 +670,79 @@ components:
         body:
           type: string
           description: |
-            スキル定義の本文(ペルソナ・質問観点・進行・評価基準など。仕様 §6)。
-            形式(Markdown + frontmatter 等)は未確定(仕様 §6.3)のため、現時点では文字列として扱う。
+            スキル定義(`SkillDefinition`)の JSON 文字列(ペルソナ・質問観点・進行・評価基準など。仕様 §6、ADR-0014)。
+            作成・更新時にサーバーが検証し、違反は 400(メッセージは `body: ` で始まる)。
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/SkillDefinition"
         createdAt:
           type: string
           format: date-time
+    SkillDefinition:
+      type: object
+      description: |
+        `Skill.body` の JSON の中身。未知のキーは無視する。重みの合計は 100(ADR-0014)。
+      required: [type, tone, criteria]
+      properties:
+        type:
+          type: string
+          enum: [人事担当, 現場マネージャー, 技術面接官, 圧迫気味]
+        tone:
+          type: string
+          enum: [丁寧, フラット, 厳しめ]
+        voice:
+          type: string
+          enum: [A, B]
+          default: A
+        description:
+          type: string
+          maxLength: 200
+        persona:
+          type: string
+          maxLength: 200
+        topics:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 60
+        phases:
+          type: object
+          description: 各区間の分(0〜120)。合計は 1〜180 分。省略時は 2 / 14 / 3 / 1。
+          properties:
+            intro: { type: number, minimum: 0, maximum: 120 }
+            main: { type: number, minimum: 0, maximum: 120 }
+            questions: { type: number, minimum: 0, maximum: 120 }
+            closing: { type: number, minimum: 0, maximum: 120 }
+        criteria:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [name, weight]
+            properties:
+              id: { type: string }
+              name: { type: string, minLength: 1, maxLength: 50 }
+              weight: { type: number, minimum: 0, maximum: 100 }
+        extraInstruction:
+          type: string
+          maxLength: 2000
+        requirements:
+          type: array
+          items:
+            type: object
+            required: [scope]
+            properties:
+              scope:
+                $ref: "#/components/schemas/ProfileScope"
+              required: { type: boolean }
+        questionCount:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 8
     CreateSkillRequest:
       type: object
       required: [slug, name, body]
@@ -646,6 +758,9 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/SkillDefinition"
     UpdateSkillRequest:
       type: object
       required: [name, body]
@@ -658,6 +773,9 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/SkillDefinition"
     CreateSessionRequest:
       type: object
       required: [skillId]
@@ -680,14 +798,16 @@ components:
           format: uuid
         token:
           type: string
-          description: エフェメラルトークン(`auth_tokens` の `name`)。Live API の `access_token` に渡す。1 回限り。
+          description: |
+            Live プロキシへの接続チケット(署名付き。セッション ID と期限だけを持つ)。
+            約 10 分ごとの切断や GoAway での再接続にも、`expiresAt` まで同じチケットを使える。
         model:
           type: string
           description: Live API のモデル名(未確定。ADR-0008)
         expiresAt:
           type: string
           format: date-time
-          description: 新規接続の期限(既定は発行後 1 分)
+          description: チケットの期限(既定は発行後 30 分。`SESSION_MAX_MINUTES` があればそれまでに短くなる)
     Session:
       type: object
       required: [id, skillId, model, status, startedAt, endedAt]
@@ -708,6 +828,61 @@ components:
         endedAt:
           type: [string, "null"]
           format: date-time
+    SessionUsage:
+      type: object
+      required: [sessionId, startedAt, status, durationSeconds]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        startedAt:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/SessionStatus"
+        durationSeconds:
+          type: integer
+          minimum: 0
+    Usage:
+      type: object
+      required: [month, timezone, sessionCount, totalSeconds, sessions, limits, status]
+      properties:
+        month:
+          type: string
+          example: 2026-12
+        timezone:
+          type: string
+          const: Asia/Tokyo
+        sessionCount:
+          type: integer
+          minimum: 0
+        totalSeconds:
+          type: integer
+          minimum: 0
+        sessions:
+          type: array
+          description: 新しい順
+          items:
+            $ref: "#/components/schemas/SessionUsage"
+        limits:
+          type: object
+          required: [maxSessionSeconds, monthlyLimitSeconds, alertRatio]
+          properties:
+            maxSessionSeconds:
+              type: [integer, "null"]
+              description: 1 セッションの最大時間(秒)。未設定(未決定)なら null。
+            monthlyLimitSeconds:
+              type: [integer, "null"]
+              description: 月間の利用時間の上限(秒)。未設定(未決定)なら null。
+            alertRatio:
+              type: number
+              description: 月間上限に対するアラート比率(0 より大きく 1 以下)。既定 0.8 は仮置き。
+        status:
+          type: string
+          enum: [unlimited, ok, warning, exceeded]
+          description: |
+            月間の利用時間と上限の比較。`unlimited`=上限未設定、`warning`=上限×alertRatio 以上、
+            `exceeded`=上限以上。
     SessionList:
       type: object
       required: [items, nextCursor]
@@ -746,6 +921,15 @@ components:
           format: date-time
         turns:
           type: array
+          items:
+            $ref: "#/components/schemas/TranscriptTurn"
+    CreateEvaluationRequest:
+      type: object
+      description: 保存済みの文字起こしが無いときだけ使う。保存はされない。
+      properties:
+        turns:
+          type: array
+          maxItems: 5000
           items:
             $ref: "#/components/schemas/TranscriptTurn"
     EvaluationScore:

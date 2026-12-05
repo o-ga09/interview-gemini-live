@@ -10,7 +10,8 @@
     "format": "oxfmt .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:go": "go test ./...",
+    "test:go": "go test ./internal/... ./cmd/...",
+    "mock:live": "node mocks/live-server.ts",
     "db:migrate": "go run ./cmd/migrate",
     "api:lint": "redocly lint",
     "api:build": "sh scripts/build-api-docs.sh"
@@ -18,10 +19,12 @@
   "dependencies": {
     "@assistant-ui/react": "^0.15.38",
     "@tanstack/react-query": "^5.108.4",
+    "@vercel/functions": "^3.12.1",
     "next": "16.5.0",
     "next-auth": "5.0.0-beta.32",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@redocly/cli": "^2.87.0",
@@ -29,6 +32,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "msw": "^3.0.8",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",

@@ -40,7 +40,9 @@ export function SettingsClient() {
           <BulletList
             items={[
               <>
-                <strong>保存するもの:</strong> プロフィール、自作スキル、文字起こし、評価結果。
+                <strong>保存するもの:</strong>{" "}
+                プロフィール、自作スキル、評価結果、面接の記録(日時・スキル)。
+                文字起こしは「練習の設定」でオンにしたときだけ保存します。
               </>,
               <>
                 <strong>外部へ送信するもの:</strong> 面接中の音声とプロフィールの要約が
@@ -55,8 +57,14 @@ export function SettingsClient() {
 
         <SectionCard title="練習の設定">
           <SettingToggleRow
+            label="文字起こしを保存する"
+            description="オフのとき、保存されるのは評価の結果と面接の記録(日時・スキル)のみで、文字起こしは残りません。"
+            checked={settings.saveTranscript}
+            onCheckedChange={(saveTranscript) => update({ saveTranscript })}
+          />
+          <SettingToggleRow
             label="練習音声を録音して保存する"
-            description="オフのとき、保存されるのは文字起こしのみです。"
+            description="オフのとき、音声は保存されません(録音の保存は未対応)。"
             checked={settings.recordAudio}
             onCheckedChange={(recordAudio) => update({ recordAudio })}
           />

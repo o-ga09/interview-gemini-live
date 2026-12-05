@@ -29,11 +29,11 @@ describe("health", () => {
 });
 
 describe("sessions", () => {
-  it("作成するとトークンが返り、一覧の先頭に active で載る", async () => {
+  it("作成すると接続チケットが返り、一覧の先頭に active で載る", async () => {
     const res = await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id });
     expect(res.status).toBe(201);
     const created = await res.json();
-    expect(created.token).toMatch(/^auth_tokens\//);
+    expect(created.token).toMatch(/^v1\./);
 
     const list = await (await call("GET", "/api/sessions")).json();
     expect(list.items[0]).toMatchObject({ id: created.sessionId, status: "active", endedAt: null });
@@ -110,6 +110,29 @@ describe("sessions", () => {
 
     expect((await call("DELETE", `/api/sessions/${sessionId}`)).status).toBe(204);
     expect((await call("GET", `/api/sessions/${sessionId}`)).status).toBe(404);
+  });
+
+  it("文字起こしを保存しないセッションは、本文の turns で評価でき、turns は保存されない", async () => {
+    const { sessionId } = await (
+      await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id })
+    ).json();
+    await call("POST", `/api/sessions/${sessionId}/transcript`, {
+      status: "completed",
+      endedAt: "2026-12-05T02:00:00Z",
+      turns: [],
+    });
+    const turns = [
+      { seq: 0, speaker: "candidate", text: "こんにちは", spokenAt: "2026-12-05T01:59:00Z" },
+    ];
+    expect(
+      (await call("POST", `/api/sessions/${sessionId}/evaluation`, { turns: [] })).status,
+    ).toBe(422);
+    expect((await call("POST", `/api/sessions/${sessionId}/evaluation`, { turns })).status).toBe(
+      201,
+    );
+    const detail = await (await call("GET", `/api/sessions/${sessionId}`)).json();
+    expect(detail.transcript).toHaveLength(0);
+    expect(detail.evaluation.sessionId).toBe(sessionId);
   });
 
   it("transcript の body が不正なら 400", async () => {
@@ -190,6 +213,28 @@ describe("skills", () => {
   });
 });
 
+describe("usage", () => {
+  it("月ごとにセッションの利用時間を集計する(上限は未設定)", async () => {
+    const res = await call("GET", "/api/usage?month=2026-12");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      month: "2026-12",
+      timezone: "Asia/Tokyo",
+      sessionCount: 1,
+      totalSeconds: 900,
+      sessions: [{ sessionId: SESSION_COMPLETED.id, status: "completed", durationSeconds: 900 }],
+      limits: { maxSessionSeconds: null, monthlyLimitSeconds: null },
+      status: "unlimited",
+    });
+  });
+
+  it("別の月は空、形式不正は 400", async () => {
+    const empty = await (await call("GET", "/api/usage?month=2000-01")).json();
+    expect(empty).toMatchObject({ sessionCount: 0, totalSeconds: 0, sessions: [] });
+    expect((await call("GET", "/api/usage?month=2026-13")).status).toBe(400);
+  });
+});
+
 describe("data", () => {
   it("confirm が無いと 400、あれば自作スキル・履歴・プロフィールを消す(標準スキルは残る)", async () => {
     await call("POST", "/api/skills", { slug: "mine", name: "n", body: "b" });
@@ -199,5 +244,10 @@ describe("data", () => {
     expect((await call("GET", "/api/profile")).status).toBe(404);
     expect((await (await call("GET", "/api/sessions")).json()).items).toEqual([]);
     expect((await (await call("GET", "/api/skills")).json()).items).toHaveLength(2);
+    // セッションとその文字起こし・評価も、詳細・利用量のどちらからも見えなくなる
+    expect((await call("GET", `/api/sessions/${SESSION_COMPLETED.id}`)).status).toBe(404);
+    expect(await (await call("GET", "/api/usage?month=2026-12")).json()).toMatchObject({
+      sessionCount: 0,
+    });
   });
 });

@@ -2,21 +2,27 @@ package api
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 	"sync"
 
 	"github.com/o-ga09/interview-gemini-live/internal/db"
+	"github.com/o-ga09/interview-gemini-live/internal/external/gcpauth"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
+	"github.com/o-ga09/interview-gemini-live/internal/logging"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
 // 環境変数と既定のモデル(ADR-0008。オーナー確認前の proposed)。
+// Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶ。API キーは使わない。
+// WIF の設定(GCP_PROJECT_NUMBER など)は gcpauth.ConfigFromEnv が読む。
 const (
-	envGeminiAPIKey = "GEMINI_API_KEY"
+	envGCPProjectID = "GCP_PROJECT_ID"
+	envGCPLocation  = "GCP_LOCATION"
 	envLiveModel    = "GEMINI_LIVE_MODEL"
 	envEvalModel    = "GEMINI_EVAL_MODEL"
+	envTicketSecret = "LIVE_TICKET_SECRET"
 
 	defaultLiveModel = "gemini-4-live"
 	defaultEvalModel = "gemini-4-neon"
@@ -28,7 +34,7 @@ const (
 func Serve(w http.ResponseWriter, r *http.Request, h Handler) {
 	s, err := defaultServer(r.Context())
 	if err != nil {
-		slog.Error("api init failed", "err", err)
+		logging.FromEnv().Error("api init failed", "err", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"code":"internal_error","message":"サーバーでエラーが発生しました。"}`))
@@ -52,13 +58,24 @@ func defaultServer(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	g, err := db.Open(ctx, dbCfg)
 	if err != nil {
 		return nil, err
 	}
-	cfg := Config{LiveModel: envOr(envLiveModel, defaultLiveModel), EvalModel: envOr(envEvalModel, defaultEvalModel)}
-	client := gemini.NewREST(os.Getenv(envGeminiAPIKey), "", nil)
-	defaultS = NewServer(store.New(g), client, cfg, slog.Default())
+	// 認証情報が未設定でもサーバーは起動する。Gemini を使う API(セッション作成・評価生成)だけが失敗する。
+	vertex := gemini.VertexConfig{ProjectID: os.Getenv(envGCPProjectID), Location: envOr(envGCPLocation, "global")}
+	client := gemini.NewVertex(vertex, gcpauth.New(gcpauth.ConfigFromEnv(), nil), "", nil)
+	s := NewServer(store.New(g), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv())
+	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。
+	if err := s.SyncStandardSkills(ctx); err != nil {
+		_ = db.Close(g)
+		return nil, err
+	}
+	defaultS = s
 	return defaultS, nil
 }
 

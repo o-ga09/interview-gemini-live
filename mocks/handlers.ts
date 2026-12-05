@@ -76,6 +76,12 @@ export function seedMockState(seed: Partial<State>) {
 }
 
 const now = () => new Date().toISOString();
+
+/** 月(YYYY-MM)は JST で区切る(Go 側の GET /api/usage と同じ) */
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const monthOf = (iso: string) =>
+  new Date(Date.parse(iso) + JST_OFFSET_MS).toISOString().slice(0, 7);
+const currentMonth = () => monthOf(now());
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 async function readJson(request: Request): Promise<Json | null> {
@@ -115,9 +121,9 @@ export const handlers = [
     return HttpResponse.json(
       {
         sessionId: id,
-        token: `auth_tokens/mock-${id}`,
+        token: `v1.${id}.mock-ticket`,
         model: session.model,
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
       },
       { status: 201 },
     );
@@ -179,12 +185,16 @@ export const handlers = [
     return HttpResponse.json(session);
   }),
 
-  http.post("*/api/sessions/:id/evaluation", ({ params }) => {
+  http.post("*/api/sessions/:id/evaluation", async ({ params, request }) => {
     const session = state.sessions.find((s) => s.id === params.id);
     if (!session) return fail("not_found");
     if (state.evaluations.has(session.id as string))
       return fail("conflict", "評価は生成済みです。");
-    if ((state.transcripts.get(session.id as string) ?? []).length === 0) {
+    // 保存済みの文字起こしが無ければ、本文の turns を使う(保存はしない)
+    const saved = state.transcripts.get(session.id as string) ?? [];
+    const body = await readJson(request);
+    const inline = body && Array.isArray(body.turns) ? body.turns : [];
+    if (saved.length === 0 && inline.length === 0) {
       return fail("unprocessable", "文字起こしが無いため評価を生成できません。");
     }
     const skill = state.skills.find((k) => k.id === session.skillId);
@@ -316,6 +326,34 @@ export const handlers = [
     }
     state.skills.splice(idx, 1);
     return new HttpResponse(null, { status: 204 });
+  }),
+
+  // ---- usage ----
+  http.get("*/api/usage", ({ request }) => {
+    const month = new URL(request.url).searchParams.get("month") ?? currentMonth();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail("invalid_request");
+    const sessions = state.sessions
+      .filter((s) => monthOf(String(s.startedAt)) === month)
+      .map((s) => ({
+        sessionId: s.id,
+        startedAt: s.startedAt,
+        status: s.status,
+        durationSeconds: s.endedAt
+          ? Math.max(
+              0,
+              Math.round((Date.parse(String(s.endedAt)) - Date.parse(String(s.startedAt))) / 1000),
+            )
+          : 0,
+      }));
+    return HttpResponse.json({
+      month,
+      timezone: "Asia/Tokyo",
+      sessionCount: sessions.length,
+      totalSeconds: sessions.reduce((sum, s) => sum + s.durationSeconds, 0),
+      sessions,
+      limits: { maxSessionSeconds: null, monthlyLimitSeconds: null, alertRatio: 0.8 },
+      status: "unlimited",
+    });
   }),
 
   // ---- data ----

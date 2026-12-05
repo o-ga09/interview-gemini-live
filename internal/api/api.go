@@ -13,7 +13,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/o-ga09/interview-gemini-live/internal/external/gcpauth"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -25,6 +27,13 @@ type Config struct {
 	// LiveModel は Live API(音声対話)のモデル。EvalModel は評価生成のテキストモデル(ADR-0008)。
 	LiveModel string
 	EvalModel string
+	// MaxSession は 1 セッションの最大時間。0 なら未設定(未決定。Live API トークンの既定の有効期間に従う)。
+	// 設定すると、トークンの有効期間をこの時間までに制限する(ADR-0015)。
+	MaxSession time.Duration
+	// MonthlyLimit は月間の利用時間の上限。0 なら未設定(未決定)。超過は強制せず、アラート(警告ログ・GET /api/usage の status)にだけ使う。
+	MonthlyLimit time.Duration
+	// AlertRatio は MonthlyLimit に対するアラート比率(0〜1)。0 なら既定値。
+	AlertRatio float64
 	// Now は現在時刻(テスト用に差し替える)。nil なら time.Now。
 	Now func() time.Time
 }
@@ -33,6 +42,8 @@ type Config struct {
 type Server struct {
 	store  *store.Store
 	gemini gemini.Client
+	// ticket は Live API プロキシへの接続チケットの署名器。
+	ticket *liveticket.Signer
 	cfg    Config
 	log    *slog.Logger
 	// echo は Binder / Validator / JSON シリアライザの設定の入れ物(ルーターとしては使わない)。
@@ -42,14 +53,17 @@ type Server struct {
 // Handler は Server のハンドラ。route.go から (*api.Server).CreateSession のように渡す。
 type Handler func(*Server, *echo.Context) error
 
-func NewServer(st *store.Store, g gemini.Client, cfg Config, log *slog.Logger) *Server {
+func NewServer(st *store.Store, g gemini.Client, ticket *liveticket.Signer, cfg Config, log *slog.Logger) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.AlertRatio == 0 {
+		cfg.AlertRatio = defaultAlertRatio
 	}
 	e := echo.New()
 	e.Validator = newRequestValidator()
 	e.JSONSerializer = strictJSON{}
-	return &Server{store: st, gemini: g, cfg: cfg, log: log, echo: e}
+	return &Server{store: st, gemini: g, ticket: ticket, cfg: cfg, log: log, echo: e}
 }
 
 func (s *Server) now() time.Time { return s.cfg.Now().UTC() }
@@ -57,11 +71,43 @@ func (s *Server) now() time.Time { return s.cfg.Now().UTC() }
 // Serve は 1 リクエストを h で処理し、エラーなら共通のエラー形式で応答する。
 // パスパラメータは Next.js が設定する r.PathValue から読む。
 func (s *Server) Serve(w http.ResponseWriter, r *http.Request, h Handler) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	c := echo.NewContext(r, w, s.echo)
+	start := time.Now()
+	// 個人情報・利用量を返すため、ブラウザや中間キャッシュに残さない。
+	w.Header().Set("Cache-Control", "no-store")
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	r.Body = http.MaxBytesReader(rec, r.Body, maxBodyBytes)
+	// Vercel が付ける OIDC トークンを ctx に載せる。Gemini(Vertex AI)の認証に使う(gcpauth)。
+	r = r.WithContext(gcpauth.WithOIDCToken(r.Context(), r.Header.Get(gcpauth.OIDCHeader)))
+	c := echo.NewContext(r, rec, s.echo)
 	if err := h(s, c); err != nil {
 		s.handleError(c, err)
 	}
+	s.logRequest(r, rec.status, time.Since(start))
+}
+
+// statusRecorder は応答のステータスコードを控える(アクセスログ用)。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// logRequest は 1 リクエスト 1 行の構造化ログを出す(エラー・遅延の把握用。NF-9)。
+// 出すのはメソッド・パス・ステータス・所要時間・リクエスト ID だけ。クエリ文字列・ヘッダー・本文は出さない。
+func (s *Server) logRequest(r *http.Request, status int, d time.Duration) {
+	level := slog.LevelInfo
+	if status >= 500 {
+		level = slog.LevelError
+	}
+	s.log.Log(r.Context(), level, "request",
+		"method", r.Method, "path", r.URL.Path, "status", status,
+		"duration_ms", d.Milliseconds(), "request_id", r.Header.Get("X-Vercel-Id"))
 }
 
 // handleError はハンドラが返したエラーを共通のエラー形式(code / message)で出力する。
