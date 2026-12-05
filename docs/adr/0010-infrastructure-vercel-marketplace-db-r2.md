@@ -60,7 +60,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB(Neon)+ Cloudflare R2", becaus
 
 ### 要確認(推測しない)
 
-* **Go Route Handlers(experimental)が Vercel 上で動作するか**: Next.js 16.5 のブログには Go Route Handlers の記載はあるが、Vercel でのビルド・実行の可否は未確認。Vercel の Go ランタイム(`/api` 配下の `.go` ファイルや `main.go` の HTTP サーバー、Beta)は別の仕組みであり、`route.go` と同一とは確認できていない([Go runtime](https://vercel.com/docs/functions/runtimes/go))。非対応だった場合は、TypeScript Route Handlers への退避(ADR-0002 の方針)か、Vercel の Go ランタイムによる `/api` 実装を検討する。
+* **Go Route Handlers(experimental)が Vercel 上で動作するか**: 動作を確認済み(2026-12-05、オーナー)。
 * Vercel Functions の最大実行時間・メモリ・リージョンの現行値と、料金プラン(Hobby か Pro か)。
 * Neon の接続方法(Go ドライバ pgx 等、接続プーリング・TLS)、ローカル開発環境、スキーマ・マイグレーション方針、無料枠と料金(Issue #6)。
 * R2 のアクセス方式(署名付き URL、バケットは非公開)。録音を採用する場合のみ。
@@ -71,7 +71,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB(Neon)+ Cloudflare R2", becaus
 * Good, because Next.js との親和性が高く、デプロイ・プレビュー・環境変数管理が単純になる
 * Good, because Marketplace 経由で DB の請求・環境変数連携が Vercel 側に寄る
 * Good, because 構成要素が Vercel(+ DB 提供元)と R2 に減り、Cloud Run 案より管理対象が少ない
-* Bad, because 「Go Route Handlers が Vercel で動くか」が未確認で、動かなければ実装方針が変わる
+* Bad, because Go Route Handlers は experimental(Vercel 上での動作は確認済み)
 * Bad, because 関数の最大実行時間があるため、長時間処理(評価生成など)は時間内に収める設計が必要
 * Bad, because スキーマ・接続方式(プーリング等)が未設計(Issue #6 で扱う)
 
@@ -84,7 +84,7 @@ Chosen option: "Vercel + Vercel Marketplace の DB(Neon)+ Cloudflare R2", becaus
 ### Vercel + Neon(Vercel Marketplace)+ Cloudflare R2
 
 * Good, because オーナーの決定、Next.js との親和性、管理対象が少ない
-* Bad, because Go Route Handlers の Vercel 動作が未確認、関数の最大実行時間の制約
+* Bad, because 関数の最大実行時間の制約(Go の Vercel 動作は確認済み)
 
 ### Cloud Run + TiDB + Cloudflare R2
 

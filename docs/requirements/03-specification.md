@@ -40,8 +40,8 @@ flowchart LR
 
 - 音声ストリームは ブラウザ ⇔ **WebSocket プロキシ** ⇔ Vertex AI の Live API(案 B。2026-12-05 オーナー決定、[ADR-0005](../adr/0005-live-api-connection-and-auth.md) の更新)。ブラウザへは署名付きの接続チケットだけを返し、Google のトークンとシステムインストラクションはサーバー内に留める。
 - Go Route Handler は WebSocket upgrade 非対応(Next.js 16.5 同梱の `route.go` ドキュメントで確認)のため、**プロキシだけ TypeScript の Route Handler**(`app/api/live`)で実装した。ストリーミング応答は `http.Flusher` で可能(§4.3)。
-- **Vercel 上での Go Route Handlers の動作は未確認**(要確認): Next.js 16.5 のブログに Vercel での動作の記載はない。Vercel の Go ランタイム(`/api` 配下、Beta)は別の仕組みで、`route.go` と同一とは確認できていない。
-- **Vercel Functions の最大実行時間**(Hobby 300 秒 / Pro 800 秒、公式 docs の記載。要再確認)。WebSocket は受け付けるが最大実行時間で切断される。プロキシ(案 B)を採ったため、切断を前提に再接続と `sessionResumption` で継続する(練習画面のクライアントに実装済み。実環境での確認は未実施)。
+- Vercel 上での Go Route Handlers の動作は確認済み(オーナー)。
+- **Vercel Functions の最大実行時間**(Hobby 300 秒 / Pro 800 秒、公式 docs の記載)。WebSocket は受け付けるが最大実行時間で切断される。プロキシ(案 B)を採ったため、切断を前提に再接続と `sessionResumption` で継続する(練習画面のクライアントに実装済み。実環境で確認済み)。
 
 ## 2. 画面
 

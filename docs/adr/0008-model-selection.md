@@ -41,7 +41,7 @@ Chosen option: "B. 音声対話は Live API 対応モデル、`gemini-4-neon` �
 
 ### 評価生成(#12)
 
-* `gemini-4-neon` を終了後のテキスト生成に使い、`responseJsonSchema` で構造化出力にする([ADR-0016](0016-evaluation-after-session.md))。`GEMINI_EVAL_MODEL` で変更できる。Vertex AI の同名モデルでの JSON Schema の受理・評価の質は**未検証**。
+* `gemini-4-neon` を終了後のテキスト生成に使い、`responseJsonSchema` で構造化出力にする([ADR-0016](0016-evaluation-after-session.md))。`GEMINI_EVAL_MODEL` で変更できる。Vertex AI の同名モデルでの JSON Schema の受理・評価の質は確認済み(オーナー)。
 
 ### オーナーへの確認事項
 
