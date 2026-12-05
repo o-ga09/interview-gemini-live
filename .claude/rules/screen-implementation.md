@@ -53,12 +53,12 @@ grep -rn "className=" frontend/src/app
 
 新規・変更した画面ファイルで該当が出たら部品化する。
 
-## デザインの正本（Pencil）
+## デザインの正本（Claude Artifact）
 
-- 画面デザインの正本は `docs/design/design.pen`。実装対象の画面が `design.pen` に無い場合は、**コードを書く前に** `/pencil-design` スキルでデザインを起こす。デザインなしで画面を実装しない
-- **デザインと実装が食い違ったら Pencil デザインを優先**し、コード側をデザインに合わせる（「実装が先にあるから」でデザインを実装に合わせない）
-- `.pen` ファイルは Pencil MCP ツール経由でのみ読み書きする（`Read` / `grep` 禁止）
-- デザイントークンの正は `DESIGN.md`。値を変えるときは Pencil → `DESIGN.md` の順で反映する
+- 画面デザインの正本（SSOT）は Claude Artifact「模擬面接アプリ 画面設計」: <https://claude.ai/artifact/2zwmB3qmkSqpfaDSjNuL5z>（全8画面 S-1〜S-8。詳細は [docs/design/README.md](../../docs/design/README.md) §7）。`design.pen`（Pencil）は使わない
+- 実装対象の画面が Artifact に無い場合は、**コードを書く前に** Artifact に画面を追加してデザインを起こす。デザインなしで画面を実装しない
+- **デザインと実装が食い違ったら Artifact を優先**し、コード側をデザインに合わせる（「実装が先にあるから」でデザインを実装に合わせない）
+- デザイントークンの正は `docs/design/color-tokens.md`（Artifact もこの値に従う）。値を変えるときは Artifact → `color-tokens.md` の順で反映する
 
 ## ロジックを画面に書かない
 
@@ -106,7 +106,7 @@ export function canPublish(travel: Travel, now: Date): boolean { ... }
 ## 禁止事項 🚫
 
 - 画面コンポーネントへの Tailwind クラスの直書き（**Must**）
-- デザイン（`design.pen`）の無い画面の実装
+- デザイン（Artifact）の無い画面の実装
 - 画面へのビジネスロジックの記述
 - 画面からの直接フェッチ
 - 色・余白・フォントサイズのハードコード
