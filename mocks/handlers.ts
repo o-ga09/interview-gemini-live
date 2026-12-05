@@ -179,12 +179,16 @@ export const handlers = [
     return HttpResponse.json(session);
   }),
 
-  http.post("*/api/sessions/:id/evaluation", ({ params }) => {
+  http.post("*/api/sessions/:id/evaluation", async ({ params, request }) => {
     const session = state.sessions.find((s) => s.id === params.id);
     if (!session) return fail("not_found");
     if (state.evaluations.has(session.id as string))
       return fail("conflict", "評価は生成済みです。");
-    if ((state.transcripts.get(session.id as string) ?? []).length === 0) {
+    // 保存済みの文字起こしが無ければ、本文の turns を使う(保存はしない)
+    const saved = state.transcripts.get(session.id as string) ?? [];
+    const body = await readJson(request);
+    const inline = body && Array.isArray(body.turns) ? body.turns : [];
+    if (saved.length === 0 && inline.length === 0) {
       return fail("unprocessable", "文字起こしが無いため評価を生成できません。");
     }
     const skill = state.skills.find((k) => k.id === session.skillId);

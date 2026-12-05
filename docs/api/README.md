@@ -13,7 +13,7 @@
 >
 > - 環境変数: `DATABASE_URL`(必須)、`GEMINI_API_KEY`(未設定でもプロフィール・スキル等は動く。セッション作成と評価生成は 502)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`。公式 docs[2026-12-05 確認]で Live API 対応と記載されたモデル)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。Live は非対応でテキスト・構造化出力のみ。ADR-0008 は proposed)。
 > - 標準スキル(`hr-general` / `tech-interview` / `pressure`)は `internal/skill/standard` に同梱し、プロセスの最初のリクエストで DB に同期する(内容が変わると新バージョン)。自作スキルの作成・更新時は `body` をスキル定義([ADR-0014](../adr/0014-skill-definition-format.md))として検証し、違反は 400(メッセージは `body: ` で始まる)。
-> - 文字起こしの保存可否の設定(仕様 §7)はまだ無いため、`POST /api/sessions/{id}/transcript` は受け取った `turns` を常に保存する。保存しない運用はクライアントが `turns: []` を送る。
+> - 文字起こしの保存は opt-in(仕様 §7)。設定はこのブラウザの localStorage(S-8)で、サーバーには持たない。`POST /api/sessions/{id}/transcript` は受け取った `turns` をそのまま保存するので、保存しないときはクライアントが `turns: []`(終了の記録だけ)を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
 > - エフェメラルトークン(`POST /api/sessions`): `uses: 1`。`newSessionExpireTime` は公式既定の 1 分、`expireTime` はスキルの想定時間 + 15 分(最低 30 分。公式既定 30 分を超える長いスキル用)。`fieldMask` で **model・声(`speechConfig`)・日本語・システムインストラクション・文字起こし設定をトークンに固定**し、`sessionResumption` / `contextWindowCompression` は固定しない(固定するとクライアントが再接続で `handle` を渡せないため。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))。実 API での動作は**未検証**(キーが無い環境で実装)。
 > - セッション作成時、選んだプロフィール項目を `sessions.profile_snapshot` に保存する(ADR-0012 の B3 案)。
@@ -122,13 +122,13 @@ sequenceDiagram
 ```
 
 - `status` は `completed`(正常終了)か `aborted`(切断・エラー終了)。`active` のセッションにのみ使え、終了済みは 409。
-- 文字起こしの保存は opt-in(仕様 §7.2)。保存しない設定でも `status` / `endedAt` は更新し、`turns` は破棄する。
+- 文字起こしの保存は opt-in(仕様 §7.2)。保存しない設定のときは、クライアントが `turns: []` を送り、サーバーは `status` / `endedAt` だけを更新する(サーバーは設定を持たず、受け取った `turns` をそのまま保存する)。
 - `seq` はセッション内で 0 始まり・一意。
 
 ### `POST /api/sessions/{id}/evaluation`
 
 保存済みの文字起こしとスキルの評価基準から評価を生成する。文字起こしが無ければ 422、生成済みなら 409。
-生成方法は未確定(仕様 §9 Q3)のため `method` に記録する。評価は本人の振り返り専用で共有機能は無い。
+文字起こしを保存しない設定(opt-in)のセッションでは、本文の `turns`(メモリ上の文字起こし)から評価を作る(`turns` は保存しない。保存済みがあればそちらを使い、本文は無視する)。文字起こしは 20 万文字まで(422)。テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが 2 回まで再試行し、それでも失敗なら 502(クライアントは再試行できる)。出力は構造化出力(JSON Schema)で形を固定し、サーバーでも検証する。生成方法(案 B)は [ADR-0015](../adr/0015-evaluation-after-session.md)(proposed)で `method` に記録する。評価は本人の振り返り専用で共有機能は無い。
 
 ## スキルのバージョン
 

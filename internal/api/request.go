@@ -80,3 +80,8 @@ type SaveTranscriptRequest struct {
 type DeleteAllDataQuery struct {
 	Confirm string `query:"confirm" validate:"required,eq=delete-all"`
 }
+
+// CreateEvaluationRequest は評価生成のリクエスト。本文は任意で、保存済みの文字起こしが無いときだけ使う。
+type CreateEvaluationRequest struct {
+	Turns []TranscriptTurnInput `json:"turns" validate:"omitempty,max=5000,unique=Seq,dive"`
+}

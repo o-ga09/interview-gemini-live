@@ -1,11 +1,13 @@
 package gemini_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,7 +107,7 @@ func TestREST_Errors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(tc.handler)
 			defer srv.Close()
-			c := gemini.NewREST(tc.apiKey, srv.URL, nil)
+			c := gemini.NewREST(tc.apiKey, srv.URL, nil).WithRetryDelays()
 			_, err := c.Evaluate(t.Context(), evalInput())
 			if !errors.Is(err, gemini.ErrUpstream) {
 				t.Fatalf("want ErrUpstream, got %v", err)
@@ -141,7 +143,7 @@ func TestREST_Evaluate(t *testing.T) {
 				_, _ = w.Write([]byte(candidates(tc.reply)))
 			}))
 			defer srv.Close()
-			res, err := gemini.NewREST("k", srv.URL, nil).Evaluate(t.Context(), evalInput())
+			res, err := gemini.NewREST("k", srv.URL, nil).WithRetryDelays().Evaluate(t.Context(), evalInput())
 			if tc.wantErr {
 				if !errors.Is(err, gemini.ErrUpstream) {
 					t.Fatalf("want ErrUpstream, got %v", err)
@@ -158,5 +160,112 @@ func TestREST_Evaluate(t *testing.T) {
 				t.Errorf("result = %+v", res)
 			}
 		})
+	}
+}
+
+const goodEvaluation = `{"scores":[{"criterion":"志望動機","score":4,"comment":"良い"},{"criterion":"話の構成","score":3,"comment":"普通"}],"summary":"総評"}`
+
+func TestREST_Evaluate_Request(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(candidates(goodEvaluation)))
+	}))
+	defer srv.Close()
+	if _, err := gemini.NewREST("k", srv.URL, nil).Evaluate(t.Context(), evalInput()); err != nil {
+		t.Fatal(err)
+	}
+	gen := body["generationConfig"].(map[string]any)
+	if gen["responseMimeType"] != "application/json" {
+		t.Errorf("generationConfig = %v", gen)
+	}
+	schema := gen["responseJsonSchema"].(map[string]any)
+	scores := schema["properties"].(map[string]any)["scores"].(map[string]any)
+	if scores["minItems"] != float64(2) || scores["maxItems"] != float64(2) {
+		t.Errorf("scores schema = %v", scores)
+	}
+	crit := scores["items"].(map[string]any)["properties"].(map[string]any)["criterion"].(map[string]any)
+	if enum := crit["enum"].([]any); len(enum) != 2 || enum[0] != "志望動機" || enum[1] != "話の構成" {
+		t.Errorf("criterion enum = %v", enum)
+	}
+}
+
+func TestREST_Evaluate_Retry(t *testing.T) {
+	tests := []struct {
+		name      string
+		replies   []func(w http.ResponseWriter) // 呼び出しごとの応答。尽きたら最後を繰り返す
+		wantCalls int
+		wantErr   bool
+	}{
+		{"503 のあと成功", []func(http.ResponseWriter){
+			func(w http.ResponseWriter) { w.WriteHeader(503) },
+			func(w http.ResponseWriter) { _, _ = w.Write([]byte(candidates(goodEvaluation))) },
+		}, 2, false},
+		{"429 を 2 回のあと成功", []func(http.ResponseWriter){
+			func(w http.ResponseWriter) { w.WriteHeader(429) },
+			func(w http.ResponseWriter) { w.WriteHeader(429) },
+			func(w http.ResponseWriter) { _, _ = w.Write([]byte(candidates(goodEvaluation))) },
+		}, 3, false},
+		{"壊れた出力のあと成功", []func(http.ResponseWriter){
+			func(w http.ResponseWriter) { _, _ = w.Write([]byte(candidates("評価です"))) },
+			func(w http.ResponseWriter) { _, _ = w.Write([]byte(candidates(goodEvaluation))) },
+		}, 2, false},
+		{"失敗が続けば再試行を使い切って失敗", []func(http.ResponseWriter){
+			func(w http.ResponseWriter) { w.WriteHeader(500) },
+		}, 3, true},
+		{"400 は再試行しない", []func(http.ResponseWriter){
+			func(w http.ResponseWriter) { w.WriteHeader(400) },
+		}, 1, true},
+		{"401(キー不正)は再試行しない", []func(http.ResponseWriter){
+			func(w http.ResponseWriter) { w.WriteHeader(401) },
+		}, 1, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reply := tc.replies[min(calls, len(tc.replies)-1)]
+				calls++
+				reply(w)
+			}))
+			defer srv.Close()
+			c := gemini.NewREST("k", srv.URL, nil).WithRetryDelays(time.Millisecond, time.Millisecond)
+			res, err := c.Evaluate(t.Context(), evalInput())
+			if calls != tc.wantCalls {
+				t.Errorf("calls = %d, want %d", calls, tc.wantCalls)
+			}
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil && !errors.Is(err, gemini.ErrUpstream) {
+				t.Errorf("want ErrUpstream, got %v", err)
+			}
+			if err == nil && res.Summary != "総評" {
+				t.Errorf("res = %+v", res)
+			}
+		})
+	}
+}
+
+func TestREST_Evaluate_RetryStopsOnCancel(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(503)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	c := gemini.NewREST("k", srv.URL, nil).WithRetryDelays(time.Hour)
+	go func() {
+		for calls.Load() == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+	}()
+	if _, err := c.Evaluate(ctx, evalInput()); !errors.Is(err, gemini.ErrUpstream) {
+		t.Fatalf("want ErrUpstream, got %v", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("calls = %d", n)
 	}
 }

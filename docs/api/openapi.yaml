@@ -184,8 +184,18 @@ paths:
       summary: "評価を生成する(案 B: 終了後にテキストモデルで生成)"
       description: |
         保存済みの文字起こしとスキルの評価基準から評価を生成して保存する。
+        文字起こしを保存しない設定(opt-in。仕様 §7)のセッションでは、保存済みの文字起こしが無いため、
+        リクエスト本文の `turns`(メモリ上の文字起こし)を評価に使う。`turns` は保存しない。
+        保存済みの文字起こしがあるときは、本文の `turns` は無視する。評価に渡せる文字起こしは 20 万文字まで(超えると 422)。
+        テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが待ち時間を置いて 2 回まで再試行する。
         評価は本人の振り返り専用で、共有機能は無い(ADR-0009)。
-        生成方法は未確定(仕様 §9 Q3)のため `method` に記録する。
+        生成方法(案 B)は ADR-0015(proposed)で、`method` に記録する。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEvaluationRequest"
       responses:
         "201":
           description: 生成した
@@ -193,6 +203,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Evaluation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -823,6 +835,15 @@ components:
           format: date-time
         turns:
           type: array
+          items:
+            $ref: "#/components/schemas/TranscriptTurn"
+    CreateEvaluationRequest:
+      type: object
+      description: 保存済みの文字起こしが無いときだけ使う。保存はされない。
+      properties:
+        turns:
+          type: array
+          maxItems: 5000
           items:
             $ref: "#/components/schemas/TranscriptTurn"
     EvaluationScore:

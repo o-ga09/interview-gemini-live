@@ -2,7 +2,8 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api/client";
+import { api } from "@/lib/api/client";
+import type { TranscriptTurn } from "@/lib/api/types";
 import {
   type LiveConnection,
   type LiveStatus,
@@ -25,6 +26,7 @@ import {
   toTurns,
 } from "@/lib/practice";
 import { type PracticePhase, clockRunning, phaseOnStatus } from "@/lib/practice-phase";
+import { generateEvaluation, saveEndedSession } from "@/lib/session-finish";
 import { queryKeys } from "./query-keys";
 
 export type { PracticePhase };
@@ -36,6 +38,8 @@ export type PracticeSessionParams = {
   /** 質問数の目安 */
   questionTotal: number;
   share: Record<ShareId, boolean>;
+  /** 文字起こしを保存する(設定。opt-in)。オフなら保存せず、評価だけメモリ上の文字起こしで作る */
+  saveTranscript: boolean;
   /** 保存まで終えたら、セッション ID を渡す(振り返りへ移動する) */
   onFinished: (sessionId: string) => void;
 };
@@ -54,6 +58,7 @@ export function usePracticeSession({
   totalSeconds,
   questionTotal,
   share,
+  saveTranscript,
   onFinished,
 }: PracticeSessionParams) {
   const [phase, setPhase] = useState<PracticePhase>("ready");
@@ -63,6 +68,8 @@ export function usePracticeSession({
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [issue, setIssue] = useState<ConnectionIssue | null>(null);
+  /** 評価の生成に失敗したときの表示。再試行か、評価せずに振り返りへ進むかを選ぶ */
+  const [evaluationIssue, setEvaluationIssue] = useState<{ message: string } | null>(null);
 
   const connection = useRef<LiveConnection | null>(null);
   const sessionId = useRef<string | null>(null);
@@ -76,6 +83,10 @@ export function usePracticeSession({
   const pausedRef = useRef(false);
   const phaseRef = useRef<PracticePhase>("ready");
   const finishing = useRef(false);
+  /** 文字起こしの保存まで済んだ(再試行で二重に保存しない) */
+  const saved = useRef(false);
+  /** 終了時点の文字起こし(評価の再試行で使う) */
+  const finalTurns = useRef<TranscriptTurn[]>([]);
   const onFinishedRef = useRef(onFinished);
   useEffect(() => {
     onFinishedRef.current = onFinished;
@@ -142,6 +153,33 @@ export function usePracticeSession({
     }
   }, [phase, skillId, share, changePhase, onTranscript, onStatus]);
 
+  /** 評価を生成する。失敗したら evaluationIssue を立てて false(生成済み 409 は成功扱い)。 */
+  const evaluate = useCallback(
+    async (id: string): Promise<boolean> => {
+      setEvaluationIssue(null);
+      const message = await generateEvaluation(
+        api.sessions,
+        id,
+        finalTurns.current,
+        saveTranscript,
+      );
+      if (message === null) return true;
+      setEvaluationIssue({ message });
+      return false;
+    },
+    [saveTranscript],
+  );
+
+  const finalize = useCallback(
+    async (id: string) => {
+      // 新しいセッションが履歴に載るよう、履歴まわりのキャッシュを古いものとして扱う
+      await client.invalidateQueries({ queryKey: queryKeys.sessions.all });
+      changePhase("done");
+      onFinishedRef.current(id);
+    },
+    [client, changePhase],
+  );
+
   const end = useCallback(async () => {
     if (finishing.current) return;
     finishing.current = true;
@@ -158,33 +196,25 @@ export function usePracticeSession({
       changePhase("ready");
       return;
     }
-    const now = new Date();
-    const messages = transcriptRef.current.messages.map((m, i) => ({
-      ...m,
-      atSeconds: startsAt.current[i] ?? 0,
-    }));
-    try {
-      await api.sessions.saveTranscript(id, {
-        status: "completed",
-        endedAt: now.toISOString(),
-        turns: toTurns(messages, startedAt.current ?? now),
-      });
-    } catch (e) {
-      finishing.current = false;
-      setError(messageOf(e, "文字起こしを保存できませんでした。"));
-      return;
+    if (!saved.current) {
+      const now = new Date();
+      const messages = transcriptRef.current.messages.map((m, i) => ({
+        ...m,
+        atSeconds: startsAt.current[i] ?? 0,
+      }));
+      finalTurns.current = toTurns(messages, startedAt.current ?? now);
+      try {
+        await saveEndedSession(api.sessions, id, finalTurns.current, now, saveTranscript);
+      } catch (e) {
+        finishing.current = false;
+        setError(messageOf(e, "文字起こしを保存できませんでした。"));
+        return;
+      }
+      saved.current = true;
     }
-    // 評価の生成に失敗しても面接の記録は残っている。振り返り画面から生成し直せる
-    if (messages.length > 0) {
-      await api.sessions.createEvaluation(id).catch((e: unknown) => {
-        if (!(e instanceof ApiError)) throw e;
-      });
-    }
-    // 新しいセッションが履歴に載るよう、履歴まわりのキャッシュを古いものとして扱う
-    await client.invalidateQueries({ queryKey: queryKeys.sessions.all });
-    changePhase("done");
-    onFinishedRef.current(id);
-  }, [client, changePhase]);
+    if (!(await evaluate(id))) return;
+    await finalize(id);
+  }, [changePhase, saveTranscript, evaluate, finalize]);
 
   // 面接中は 1 秒ごとに経過を進める(一時停止中・再接続中は止める)。想定時間に達したら自動で終了する
   const running = clockRunning(phase, paused);
@@ -228,12 +258,27 @@ export function usePracticeSession({
     connection.current?.retry();
   }, [changePhase]);
 
+  const retryEvaluation = useCallback(async () => {
+    const id = sessionId.current;
+    if (!id) return;
+    if (await evaluate(id)) await finalize(id);
+  }, [evaluate, finalize]);
+
+  /** 評価せずに振り返りへ進む。保存していれば、振り返り画面からあとで生成できる。 */
+  const skipEvaluation = useCallback(async () => {
+    const id = sessionId.current;
+    if (!id) return;
+    setEvaluationIssue(null);
+    await finalize(id);
+  }, [finalize]);
+
   const messages = transcript.messages;
   return {
     phase,
     error,
     /** 面接中に接続が切れた(再接続に失敗した)ときの表示 */
     issue,
+    evaluationIssue,
     micOn,
     paused,
     messages,
@@ -244,6 +289,8 @@ export function usePracticeSession({
     begin,
     end,
     retry,
+    retryEvaluation,
+    skipEvaluation,
     toggleMic,
     togglePause,
     interrupt,

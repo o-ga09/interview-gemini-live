@@ -47,6 +47,7 @@ Chosen option: "B. 音声対話は Live API 対応モデル、`gemini-4-neon` �
 * `gemini-4-neon`: モデルページで **Live API は Not supported**、Structured outputs は supported。評価生成(テキスト・構造化出力)には使えるが、Live には使えない。
 * モデル名は**環境変数**で変更できる: `GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)と `GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`)。名前をコードに固定せず、Live 非対応モデルを `GEMINI_LIVE_MODEL` に入れた場合は Gemini API 側がトークン発行 or 接続で拒否する(未検証)。
 * トークンでモデルを固定する(`bidiGenerateContentSetup.model` + `fieldMask`)ので、ブラウザは別モデルに接続できない。
+* 評価生成(#12): `gemini-4-neon` を終了後のテキスト生成に使い、`responseJsonSchema` で構造化出力にする([ADR-0015](0015-evaluation-after-session.md))。`GEMINI_EVAL_MODEL` で変更できる。実 API での評価の質・JSON Schema の受理は**未検証**。
 * 声: スキルの `voice`(A/B)を prebuilt voice(A=`Charon`、B=`Zephyr`)に対応付け、`languageCode` は `ja-JP`。日本語での聞こえ方・品質は**未検証**(API キーが無い環境で実装したため)。
 * **未検証**: 実 API でのトークン発行・接続・日本語面接の品質・遅延。オーナーが手元のキーで確認する手順は [README](../../README.md#gemini-live-api-を試すエフェメラルトークン発行)。
 

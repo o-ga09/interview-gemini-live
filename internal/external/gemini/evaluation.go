@@ -55,3 +55,33 @@ func parseEvaluation(text string, in EvaluateInput) (EvaluateResult, error) {
 	}
 	return out, nil
 }
+
+// evaluationSchema は評価の出力の JSON Schema(構造化出力。generationConfig.responseJsonSchema)。
+// 基準名は入力の名前に限り、件数も基準の数に固定する。
+func evaluationSchema(in EvaluateInput) map[string]any {
+	names := make([]string, len(in.Criteria))
+	for i, c := range in.Criteria {
+		names[i] = c.Name
+	}
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"scores": map[string]any{
+				"type":     "array",
+				"minItems": len(names),
+				"maxItems": len(names),
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"criterion": map[string]any{"type": "string", "enum": names},
+						"score":     map[string]any{"type": "number", "minimum": 0, "maximum": in.MaxScore},
+						"comment":   map[string]any{"type": "string"},
+					},
+					"required": []string{"criterion", "score", "comment"},
+				},
+			},
+			"summary": map[string]any{"type": "string"},
+		},
+		"required": []string{"scores", "summary"},
+	}
+}

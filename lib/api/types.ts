@@ -81,6 +81,11 @@ export type SaveTranscriptRequest = {
   turns: TranscriptTurn[];
 };
 
+/** 評価生成の本文。保存済みの文字起こしが無いとき(保存しない設定)だけ、メモリ上の文字起こしを渡す。保存はされない。 */
+export type CreateEvaluationRequest = {
+  turns: TranscriptTurn[];
+};
+
 export type EvaluationScore = {
   criterion: string;
   score: number;

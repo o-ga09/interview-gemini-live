@@ -17,21 +17,25 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { useMicCheck } from "@/hooks/use-mic-check";
+import { useSettings } from "@/hooks/use-settings";
 import { usePracticeSession } from "@/hooks/use-practice-session";
 import { DEFAULT_SHARE, SHARE_OPTIONS, type ShareId, interviewerStatus } from "@/lib/practice";
 import { canEnd, inInterview } from "@/lib/practice-phase";
+import { evaluationFailureNotice, transcriptNotice } from "@/lib/session-finish";
 import type { SkillView } from "@/lib/skill-definition";
 
 /** 準備中・接続中のカードと、面接中の画面を切り替える。 */
 export function PracticeSession({ skill }: { skill: SkillView }) {
   const router = useRouter();
   const [share, setShare] = useState<Record<ShareId, boolean>>(DEFAULT_SHARE);
+  const [settings] = useSettings();
 
   const session = usePracticeSession({
     skillId: skill.id,
     totalSeconds: skill.minutes * 60,
     questionTotal: skill.definition.questionCount,
     share,
+    saveTranscript: settings.saveTranscript,
     onFinished: (id) => router.push(`/history/${id}`),
   });
   const mic = useMicCheck(session.phase === "ready");
@@ -85,6 +89,9 @@ export function PracticeSession({ skill }: { skill: SkillView }) {
         <Text size="sm" tone="muted">
           音声と選んだ内容は Google(Gemini)へ送信されます。
         </Text>
+        <Text size="sm" tone="muted">
+          {transcriptNotice(settings.saveTranscript)}
+        </Text>
       </PracticeSetupCard>
     );
   }
@@ -126,6 +133,27 @@ export function PracticeSession({ skill }: { skill: SkillView }) {
           }
         >
           {session.issue.message}
+        </Alert>
+      ) : null}
+      {session.evaluationIssue ? (
+        <Alert
+          tone="danger"
+          title="評価を生成できませんでした。"
+          action={
+            <Cluster gap="sm">
+              <Button variant="danger-outline" onClick={session.retryEvaluation}>
+                もう一度評価を生成する
+              </Button>
+              <Button variant="danger-outline" onClick={session.skipEvaluation}>
+                評価せずに振り返りへ
+              </Button>
+            </Cluster>
+          }
+        >
+          <Text size="sm">{session.evaluationIssue.message}</Text>
+          <Text size="sm" tone="muted">
+            {evaluationFailureNotice(settings.saveTranscript)}
+          </Text>
         </Alert>
       ) : null}
       {session.error ? (
