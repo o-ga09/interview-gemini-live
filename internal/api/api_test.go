@@ -1,0 +1,510 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/o-ga09/interview-gemini-live/internal/api"
+	"github.com/o-ga09/interview-gemini-live/internal/db"
+	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/external/gemini/mock"
+	"github.com/o-ga09/interview-gemini-live/internal/store"
+	"github.com/o-ga09/interview-gemini-live/internal/testdb"
+)
+
+var fixedNow = time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+
+const skillBody = `{"type":"人事担当","tone":"丁寧","topics":["志望動機"],"criteria":[{"name":"志望動機","weight":60},{"name":"話の構成","weight":40}],"requirements":[{"scope":"target","required":true}]}`
+
+type env struct {
+	h      http.Handler
+	st     *store.Store
+	gemini *mock.ClientMock
+	// standard は seed した標準スキル。
+	standard store.Skill
+}
+
+// setup は実 DB(分離スキーマ)と moq の Gemini モックで API を組み立てる。
+func setup(t *testing.T) *env {
+	t.Helper()
+	url := testdb.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	g, err := db.Open(ctx, db.Config{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(g) })
+	st := store.New(g)
+	std, err := st.CreateSkillVersion(ctx, "standard-hr", "standard", "人事面接", skillBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gm := &mock.ClientMock{
+		CreateLiveTokenFunc: func(ctx context.Context, in gemini.LiveTokenInput) (gemini.LiveToken, error) {
+			return gemini.LiveToken{Token: "auth_tokens/test"}, nil
+		},
+		EvaluateFunc: func(ctx context.Context, in gemini.EvaluateInput) (gemini.EvaluateResult, error) {
+			res := gemini.EvaluateResult{Summary: "総評"}
+			for _, c := range in.Criteria {
+				res.Scores = append(res.Scores, gemini.Score{Criterion: c.Name, Score: 4, MaxScore: in.MaxScore, Comment: "良い"})
+			}
+			return res, nil
+		},
+	}
+	h := api.New(st, gm, api.Config{LiveModel: "live-model", EvalModel: "eval-model", Now: func() time.Time { return fixedNow }},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return &env{h: h, st: st, gemini: gm, standard: std}
+}
+
+func (e *env) do(t *testing.T, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	var r io.Reader
+	switch b := body.(type) {
+	case nil:
+	case string:
+		r = strings.NewReader(b)
+	default:
+		raw, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = strings.NewReader(string(raw))
+	}
+	req := httptest.NewRequest(method, path, r)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	var out map[string]any
+	if rec.Body.Len() > 0 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s %s: invalid json %q: %v", method, path, rec.Body.String(), err)
+		}
+	}
+	return rec.Code, out
+}
+
+func wantError(t *testing.T, status int, body map[string]any, wantStatus int, wantCode string) {
+	t.Helper()
+	if status != wantStatus || body["code"] != wantCode {
+		t.Fatalf("want %d %s, got %d %v", wantStatus, wantCode, status, body)
+	}
+	if msg, _ := body["message"].(string); msg == "" {
+		t.Errorf("message is empty: %v", body)
+	}
+}
+
+var profileBody = map[string]any{
+	"workHistory": []any{map[string]any{"company": "A社", "role": "開発", "from": "2019-04", "to": nil}},
+	"skills":      []any{"Go"},
+	"target":      map[string]any{"company": "B社", "role": "リード"},
+	"selfPr":      "自己 PR",
+}
+
+func TestProfile(t *testing.T) {
+	e := setup(t)
+
+	t.Run("未入力は404", func(t *testing.T) {
+		s, b := e.do(t, "GET", "/api/profile", nil)
+		wantError(t, s, b, 404, "not_found")
+	})
+	t.Run("作成は201で省略した配列は空になる", func(t *testing.T) {
+		s, b := e.do(t, "PUT", "/api/profile", map[string]any{"selfPr": "x"})
+		if s != 201 {
+			t.Fatalf("status %d %v", s, b)
+		}
+		for _, k := range []string{"workHistory", "skills", "education"} {
+			if arr, ok := b[k].([]any); !ok || len(arr) != 0 {
+				t.Errorf("%s = %v, want []", k, b[k])
+			}
+		}
+		if b["target"] == nil {
+			t.Error("target is null")
+		}
+	})
+	t.Run("再度のPUTは全置換で200・IDは変わらない", func(t *testing.T) {
+		_, first := e.do(t, "GET", "/api/profile", nil)
+		s, b := e.do(t, "PUT", "/api/profile", profileBody)
+		if s != 200 || b["id"] != first["id"] || b["selfPr"] != "自己 PR" {
+			t.Fatalf("%d %v", s, b)
+		}
+		_, got := e.do(t, "GET", "/api/profile", nil)
+		wh := got["workHistory"].([]any)[0].(map[string]any)
+		if wh["company"] != "A社" || wh["to"] != nil {
+			t.Errorf("workHistory = %v", wh)
+		}
+	})
+	t.Run("不正な入力は400", func(t *testing.T) {
+		for name, body := range map[string]any{
+			"未知のフィールド(氏名)":  map[string]any{"name": "山田"},
+			"期間の形式":         map[string]any{"workHistory": []any{map[string]any{"company": "A", "role": "B", "from": "2019/04"}}},
+			"company 必須":    map[string]any{"workHistory": []any{map[string]any{"role": "B"}}},
+			"selfPr 4000 超": map[string]any{"selfPr": strings.Repeat("あ", 4001)},
+			"JSON でない":      "{",
+		} {
+			s, b := e.do(t, "PUT", "/api/profile", body)
+			if s != 400 {
+				t.Errorf("%s: status %d %v", name, s, b)
+			}
+		}
+	})
+	t.Run("削除は204、2回目は404", func(t *testing.T) {
+		if s, _ := e.do(t, "DELETE", "/api/profile", nil); s != 204 {
+			t.Fatalf("status %d", s)
+		}
+		s, b := e.do(t, "DELETE", "/api/profile", nil)
+		wantError(t, s, b, 404, "not_found")
+	})
+}
+
+func TestSkills(t *testing.T) {
+	e := setup(t)
+	var created map[string]any
+
+	t.Run("自作スキルを作成する", func(t *testing.T) {
+		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "my-skill", "name": "自作", "body": "v1"})
+		if s != 201 || b["version"] != float64(1) || b["kind"] != "custom" {
+			t.Fatalf("%d %v", s, b)
+		}
+		created = b
+	})
+	t.Run("slug 重複は409", func(t *testing.T) {
+		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "my-skill", "name": "x", "body": "y"})
+		wantError(t, s, b, 409, "conflict")
+		s, b = e.do(t, "POST", "/api/skills", map[string]any{"slug": "standard-hr", "name": "x", "body": "y"})
+		wantError(t, s, b, 409, "conflict")
+	})
+	t.Run("検証エラーは400", func(t *testing.T) {
+		for name, body := range map[string]any{
+			"slug の形式": map[string]any{"slug": "My Skill", "name": "x", "body": "y"},
+			"name 空":   map[string]any{"slug": "a", "name": "", "body": "y"},
+			"body 長すぎ": map[string]any{"slug": "a", "name": "x", "body": strings.Repeat("a", 20001)},
+		} {
+			if s, b := e.do(t, "POST", "/api/skills", body); s != 400 {
+				t.Errorf("%s: %d %v", name, s, b)
+			}
+		}
+	})
+	t.Run("更新は新バージョン(別ID)を返し、一覧は最新のみ", func(t *testing.T) {
+		s, b := e.do(t, "PUT", "/api/skills/"+created["id"].(string), map[string]any{"name": "自作2", "body": "v2"})
+		if s != 200 || b["version"] != float64(2) || b["id"] == created["id"] {
+			t.Fatalf("%d %v", s, b)
+		}
+		_, list := e.do(t, "GET", "/api/skills?kind=custom", nil)
+		items := list["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["version"] != float64(2) {
+			t.Errorf("items = %v", items)
+		}
+		_, all := e.do(t, "GET", "/api/skills", nil)
+		if n := len(all["items"].([]any)); n != 2 {
+			t.Errorf("all items = %d", n)
+		}
+		if s, b := e.do(t, "GET", "/api/skills?kind=other", nil); s != 400 {
+			t.Errorf("invalid kind: %d %v", s, b)
+		}
+	})
+	t.Run("標準スキルの変更・削除は403", func(t *testing.T) {
+		path := "/api/skills/" + e.standard.ID
+		s, b := e.do(t, "PUT", path, map[string]any{"name": "x", "body": "y"})
+		wantError(t, s, b, 403, "forbidden")
+		s, b = e.do(t, "DELETE", path, nil)
+		wantError(t, s, b, 403, "forbidden")
+	})
+	t.Run("存在しないIDは404", func(t *testing.T) {
+		for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid"} {
+			s, b := e.do(t, "GET", "/api/skills/"+id, nil)
+			wantError(t, s, b, 404, "not_found")
+		}
+	})
+	t.Run("削除は全バージョンを消す", func(t *testing.T) {
+		if s, _ := e.do(t, "DELETE", "/api/skills/"+created["id"].(string), nil); s != 204 {
+			t.Fatalf("status %d", s)
+		}
+		_, list := e.do(t, "GET", "/api/skills?kind=custom", nil)
+		if n := len(list["items"].([]any)); n != 0 {
+			t.Errorf("items = %d", n)
+		}
+	})
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+
+	s, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
+	if s != 201 {
+		t.Fatalf("create: %d %v", s, b)
+	}
+	id := b["sessionId"].(string)
+	if b["token"] != "auth_tokens/test" || b["model"] != "live-model" || b["expiresAt"] != "2026-12-05T10:01:00Z" {
+		t.Errorf("response = %v", b)
+	}
+	// システムインストラクションはトークンに固定するだけで、レスポンスには含めない。
+	if _, ok := b["systemInstruction"]; ok {
+		t.Error("response leaks systemInstruction")
+	}
+	calls := e.gemini.CreateLiveTokenCalls()
+	if len(calls) != 1 || calls[0].In.Model != "live-model" || !strings.Contains(calls[0].In.SystemInstruction, "B社") {
+		t.Fatalf("token calls = %+v", calls)
+	}
+
+	t.Run("終了前は評価できない(409)", func(t *testing.T) {
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		wantError(t, s, b, 409, "conflict")
+	})
+	t.Run("文字起こしの検証エラーは400", func(t *testing.T) {
+		turn := func(seq int, speaker string) map[string]any {
+			return map[string]any{"seq": seq, "speaker": speaker, "text": "こんにちは", "spokenAt": "2026-12-05T10:00:05Z"}
+		}
+		for name, body := range map[string]any{
+			"status":       map[string]any{"status": "active", "endedAt": "2026-12-05T10:10:00Z", "turns": []any{}},
+			"turns 無し":     map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z"},
+			"seq 重複":       map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z", "turns": []any{turn(0, "interviewer"), turn(0, "candidate")}},
+			"speaker":      map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z", "turns": []any{turn(0, "robot")}},
+			"開始前の endedAt": map[string]any{"status": "completed", "endedAt": "2026-12-05T09:00:00Z", "turns": []any{}},
+		} {
+			if s, b := e.do(t, "POST", "/api/sessions/"+id+"/transcript", body); s != 400 {
+				t.Errorf("%s: %d %v", name, s, b)
+			}
+		}
+	})
+	t.Run("文字起こしを保存して終了する", func(t *testing.T) {
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{
+			"status": "completed", "endedAt": "2026-12-05T10:10:00Z",
+			"turns": []any{
+				map[string]any{"seq": 0, "speaker": "interviewer", "text": "自己紹介をどうぞ", "spokenAt": "2026-12-05T10:00:05Z"},
+				map[string]any{"seq": 1, "speaker": "candidate", "text": "はじめまして", "spokenAt": "2026-12-05T10:00:20Z"},
+			},
+		})
+		if s != 200 || b["status"] != "completed" || b["endedAt"] != "2026-12-05T10:10:00Z" {
+			t.Fatalf("%d %v", s, b)
+		}
+		s, b = e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "aborted", "endedAt": "2026-12-05T10:11:00Z", "turns": []any{}})
+		wantError(t, s, b, 409, "conflict")
+	})
+	t.Run("評価を生成し、二重生成は409", func(t *testing.T) {
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		if s != 201 || b["method"] != "post-session-text-model" || len(b["scores"].([]any)) != 2 {
+			t.Fatalf("%d %v", s, b)
+		}
+		in := e.gemini.EvaluateCalls()[0].In
+		if in.Model != "eval-model" || len(in.Transcript) != 2 || in.Transcript[0].Speaker != "interviewer" {
+			t.Errorf("evaluate input = %+v", in)
+		}
+		s, b = e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		wantError(t, s, b, 409, "conflict")
+	})
+	t.Run("詳細に文字起こしと評価が含まれる", func(t *testing.T) {
+		s, b := e.do(t, "GET", "/api/sessions/"+id, nil)
+		if s != 200 || len(b["transcript"].([]any)) != 2 || b["evaluation"] == nil || b["skillId"] != e.standard.ID {
+			t.Fatalf("%d %v", s, b)
+		}
+	})
+	t.Run("参照中のスキルは削除できない(409)", func(t *testing.T) {
+		custom, _ := e.st.CreateSkillVersion(t.Context(), "used", "custom", "使用中", skillBody)
+		s, _ := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": custom.ID})
+		if s != 201 {
+			t.Fatalf("create: %d", s)
+		}
+		s, b := e.do(t, "DELETE", "/api/skills/"+custom.ID, nil)
+		wantError(t, s, b, 409, "conflict")
+	})
+	t.Run("セッション削除で文字起こしも消える", func(t *testing.T) {
+		if s, _ := e.do(t, "DELETE", "/api/sessions/"+id, nil); s != 204 {
+			t.Fatalf("status %d", s)
+		}
+		s, b := e.do(t, "GET", "/api/sessions/"+id, nil)
+		wantError(t, s, b, 404, "not_found")
+		if turns, _ := e.st.ListTurns(t.Context(), id); len(turns) != 0 {
+			t.Errorf("turns remain: %d", len(turns))
+		}
+	})
+}
+
+func TestCreateSession_Errors(t *testing.T) {
+	e := setup(t)
+	failing := &mock.ClientMock{CreateLiveTokenFunc: func(context.Context, gemini.LiveTokenInput) (gemini.LiveToken, error) {
+		return gemini.LiveToken{}, errors.Join(gemini.ErrUpstream, errors.New("boom"))
+	}}
+
+	tests := []struct {
+		name       string
+		body       any
+		prepare    func()
+		wantStatus int
+		wantCode   string
+	}{
+		{"skillId 無し", map[string]any{}, nil, 400, "invalid_request"},
+		{"profileScope が不正", map[string]any{"skillId": e.standard.ID, "profileScope": []string{"name"}}, nil, 400, "invalid_request"},
+		{"profileScope が重複", map[string]any{"skillId": e.standard.ID, "profileScope": []string{"skills", "skills"}}, nil, 400, "invalid_request"},
+		{"スキルが無い", map[string]any{"skillId": "00000000-0000-0000-0000-000000000000"}, nil, 404, "not_found"},
+		{"プロフィール未入力", map[string]any{"skillId": e.standard.ID}, nil, 422, "unprocessable"},
+		{"必須項目(志望先)を含めない", map[string]any{"skillId": e.standard.ID, "profileScope": []string{"skills"}},
+			func() { e.do(t, "PUT", "/api/profile", profileBody) }, 422, "unprocessable"},
+		{"プロフィールを使わない指定でも必須項目があれば422", map[string]any{"skillId": e.standard.ID, "profileScope": []string{}}, nil, 422, "unprocessable"},
+		{"Gemini の失敗は502", map[string]any{"skillId": e.standard.ID},
+			func() { e.gemini.CreateLiveTokenFunc = failing.CreateLiveTokenFunc }, 502, "upstream_error"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.prepare != nil {
+				tc.prepare()
+			}
+			s, b := e.do(t, "POST", "/api/sessions", tc.body)
+			wantError(t, s, b, tc.wantStatus, tc.wantCode)
+			if strings.Contains(b["message"].(string), "boom") {
+				t.Errorf("upstream detail leaked: %v", b)
+			}
+		})
+	}
+	if sessions, _ := e.st.ListSessions(t.Context(), 10); len(sessions) != 0 {
+		t.Errorf("failed requests created %d sessions", len(sessions))
+	}
+}
+
+func TestCreateSession_ProfileSnapshot(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	s, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID, "profileScope": []string{"target", "skills"}})
+	if s != 201 {
+		t.Fatalf("%d %v", s, b)
+	}
+	sess, err := e.st.GetSession(t.Context(), b["sessionId"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(sess.ProfileSnapshot, &snap); err != nil {
+		t.Fatal(err)
+	}
+	// 選んだ項目だけがスナップショットとインストラクションに入る。
+	if _, ok := snap["selfPr"]; ok || snap["skills"] == nil || snap["target"] == nil {
+		t.Errorf("snapshot = %v", snap)
+	}
+	if si := e.gemini.CreateLiveTokenCalls()[0].In.SystemInstruction; strings.Contains(si, "自己 PR") || !strings.Contains(si, "Go") {
+		t.Errorf("instruction = %q", si)
+	}
+}
+
+func TestEvaluation_Errors(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	finish := func(skillID string, turns []any) string {
+		_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": skillID})
+		id := b["sessionId"].(string)
+		s, rb := e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z", "turns": turns})
+		if s != 200 {
+			t.Fatalf("transcript: %d %v", s, rb)
+		}
+		return id
+	}
+	turns := []any{map[string]any{"seq": 0, "speaker": "candidate", "text": "回答", "spokenAt": "2026-12-05T10:00:05Z"}}
+
+	t.Run("文字起こし無しは422", func(t *testing.T) {
+		id := finish(e.standard.ID, []any{})
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		wantError(t, s, b, 422, "unprocessable")
+	})
+	t.Run("評価基準の無いスキルは422", func(t *testing.T) {
+		noCriteria, _ := e.st.CreateSkillVersion(t.Context(), "plain", "custom", "基準なし", `{"requirements":[]}`)
+		id := finish(noCriteria.ID, turns)
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		wantError(t, s, b, 422, "unprocessable")
+	})
+	t.Run("Gemini の失敗は502で評価は保存されない", func(t *testing.T) {
+		id := finish(e.standard.ID, turns)
+		e.gemini.EvaluateFunc = func(context.Context, gemini.EvaluateInput) (gemini.EvaluateResult, error) {
+			return gemini.EvaluateResult{}, gemini.ErrUpstream
+		}
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		wantError(t, s, b, 502, "upstream_error")
+		if _, err := e.st.LatestEvaluation(t.Context(), id); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("evaluation saved: %v", err)
+		}
+	})
+}
+
+func TestListSessions_Paging(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	var ids []string
+	for range 3 {
+		_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
+		ids = append(ids, b["sessionId"].(string))
+	}
+
+	s, p1 := e.do(t, "GET", "/api/sessions?limit=2", nil)
+	if s != 200 || len(p1["items"].([]any)) != 2 || p1["nextCursor"] == nil {
+		t.Fatalf("page1: %d %v", s, p1)
+	}
+	_, p2 := e.do(t, "GET", "/api/sessions?limit=2&cursor="+p1["nextCursor"].(string), nil)
+	if len(p2["items"].([]any)) != 1 || p2["nextCursor"] != nil {
+		t.Fatalf("page2: %v", p2)
+	}
+	seen := map[string]bool{}
+	for _, p := range []map[string]any{p1, p2} {
+		for _, it := range p["items"].([]any) {
+			seen[it.(map[string]any)["id"].(string)] = true
+		}
+	}
+	for _, id := range ids {
+		if !seen[id] {
+			t.Errorf("session %s missing from pages", id)
+		}
+	}
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "cursor=!!!"} {
+		if s, b := e.do(t, "GET", "/api/sessions?"+q, nil); s != 400 {
+			t.Errorf("%s: %d %v", q, s, b)
+		}
+	}
+}
+
+func TestDeleteAllData(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	e.do(t, "POST", "/api/skills", map[string]any{"slug": "mine", "name": "x", "body": "y"})
+	e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
+
+	s, b := e.do(t, "DELETE", "/api/data", nil)
+	wantError(t, s, b, 400, "invalid_request")
+	s, b = e.do(t, "DELETE", "/api/data?confirm=yes", nil)
+	wantError(t, s, b, 400, "invalid_request")
+	if s, _ := e.do(t, "GET", "/api/profile", nil); s != 200 {
+		t.Fatal("data deleted without confirmation")
+	}
+
+	if s, _ := e.do(t, "DELETE", "/api/data?confirm=delete-all", nil); s != 204 {
+		t.Fatalf("status %d", s)
+	}
+	if s, _ := e.do(t, "GET", "/api/profile", nil); s != 404 {
+		t.Error("profile remains")
+	}
+	_, sessions := e.do(t, "GET", "/api/sessions", nil)
+	if len(sessions["items"].([]any)) != 0 {
+		t.Error("sessions remain")
+	}
+	_, skills := e.do(t, "GET", "/api/skills", nil)
+	items := skills["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["kind"] != "standard" {
+		t.Errorf("skills = %v", items)
+	}
+}
+
+func TestUnknownRoutes(t *testing.T) {
+	e := setup(t)
+	s, b := e.do(t, "GET", "/api/nothing", nil)
+	wantError(t, s, b, 404, "not_found")
+	s, b = e.do(t, "PATCH", "/api/profile", nil)
+	if s != 405 || b["code"] == nil {
+		t.Errorf("PATCH: %d %v", s, b)
+	}
+}

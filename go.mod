@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/labstack/echo/v5 v5.4.7
 	github.com/rubenv/sql-migrate v1.8.1
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
@@ -22,3 +23,7 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
+
+ignore "./app/api/sessions/[id]"
+
+ignore "./app/api/skills/[id]"
