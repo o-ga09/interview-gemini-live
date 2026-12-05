@@ -1,0 +1,10 @@
+# GitHub Actions は SHA 固定のため、更新は Dependabot に任せる(コメントの版も更新される)。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
