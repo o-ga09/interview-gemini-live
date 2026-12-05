@@ -2,8 +2,6 @@
 
 Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自身が使う個人用(主に転職面接、日本語のみ)。
 
-> ステータス: **開発中**。ステータスが `proposed` の ADR や各文書の「未解決事項」は、オーナー未確認の内容を含む。
-
 ## 何を解決するか
 
 面接を練習したいが、一人では練習できない、またはやり方が分からない。
@@ -63,3 +61,9 @@ Google ログイン・DB・Vertex AI の設定など、手元で動かすため�
 | [docs/wif-setup.md](docs/wif-setup.md) | Workload Identity Federation のセットアップ |
 | [docs/design/README.md](docs/design/README.md) | デザイン方針 |
 | [docs/adr/README.md](docs/adr/README.md) | ADR 一覧と追加手順(MADR 4.0) |
+
+## ライセンス
+
+Copyright (c) 2026 o-ga09. All Rights Reserved.
+
+本リポジトリのコード・ドキュメントは、著作権者の許諾なく使用・複製・改変・再配布できません。
