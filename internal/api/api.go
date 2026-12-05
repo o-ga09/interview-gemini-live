@@ -68,6 +68,8 @@ func (s *Server) now() time.Time { return s.cfg.Now().UTC() }
 // パスパラメータは Next.js が設定する r.PathValue から読む。
 func (s *Server) Serve(w http.ResponseWriter, r *http.Request, h Handler) {
 	start := time.Now()
+	// 個人情報・利用量を返すため、ブラウザや中間キャッシュに残さない。
+	w.Header().Set("Cache-Control", "no-store")
 	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	r.Body = http.MaxBytesReader(rec, r.Body, maxBodyBytes)
 	c := echo.NewContext(r, rec, s.echo)

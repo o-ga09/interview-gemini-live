@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +254,17 @@ func TestDeleteAllData_RemovesSessionDataAndWarnsAboutRecordings(t *testing.T) {
 	}
 	if strings.Contains(out, "secret-key") {
 		t.Errorf("object key leaked: %s", out)
+	}
+}
+
+func TestResponses_AreNotCacheable(t *testing.T) {
+	e := setup(t)
+	for _, path := range []string{"/api/profile", "/api/usage", "/api/sessions"} {
+		req := httptest.NewRequest("GET", path, nil)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control = %q", path, got)
+		}
 	}
 }
