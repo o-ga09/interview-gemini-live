@@ -20,7 +20,7 @@ import (
 	"github.com/o-ga09/interview-gemini-live/internal/testdb"
 )
 
-var fixedNow = time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+var fixedNow = time.Date(2099, 12, 5, 10, 0, 0, 0, time.UTC)
 
 const skillBody = `{"type":"人事担当","tone":"丁寧","topics":["志望動機"],"criteria":[{"name":"志望動機","weight":60},{"name":"話の構成","weight":40}],"requirements":[{"scope":"target","required":true}]}`
 
@@ -274,7 +274,7 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("create: %d %v", s, b)
 	}
 	id := b["sessionId"].(string)
-	if b["token"] != "auth_tokens/test" || b["model"] != "live-model" || b["expiresAt"] != "2026-12-05T10:01:00Z" {
+	if b["token"] != "auth_tokens/test" || b["model"] != "live-model" || b["expiresAt"] != "2099-12-05T10:01:00Z" {
 		t.Errorf("response = %v", b)
 	}
 	// システムインストラクションはトークンに固定するだけで、レスポンスには含めない。
@@ -292,14 +292,14 @@ func TestSessionLifecycle(t *testing.T) {
 	})
 	t.Run("文字起こしの検証エラーは400", func(t *testing.T) {
 		turn := func(seq int, speaker string) map[string]any {
-			return map[string]any{"seq": seq, "speaker": speaker, "text": "こんにちは", "spokenAt": "2026-12-05T10:00:05Z"}
+			return map[string]any{"seq": seq, "speaker": speaker, "text": "こんにちは", "spokenAt": "2099-12-05T10:00:05Z"}
 		}
 		for name, body := range map[string]any{
-			"status":       map[string]any{"status": "active", "endedAt": "2026-12-05T10:10:00Z", "turns": []any{}},
-			"turns 無し":     map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z"},
-			"seq 重複":       map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z", "turns": []any{turn(0, "interviewer"), turn(0, "candidate")}},
-			"speaker":      map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z", "turns": []any{turn(0, "robot")}},
-			"開始前の endedAt": map[string]any{"status": "completed", "endedAt": "2026-12-05T09:00:00Z", "turns": []any{}},
+			"status":       map[string]any{"status": "active", "endedAt": "2099-12-05T10:10:00Z", "turns": []any{}},
+			"turns 無し":     map[string]any{"status": "completed", "endedAt": "2099-12-05T10:10:00Z"},
+			"seq 重複":       map[string]any{"status": "completed", "endedAt": "2099-12-05T10:10:00Z", "turns": []any{turn(0, "interviewer"), turn(0, "candidate")}},
+			"speaker":      map[string]any{"status": "completed", "endedAt": "2099-12-05T10:10:00Z", "turns": []any{turn(0, "robot")}},
+			"開始前の endedAt": map[string]any{"status": "completed", "endedAt": "2000-01-01T00:00:00Z", "turns": []any{}},
 		} {
 			if s, b := e.do(t, "POST", "/api/sessions/"+id+"/transcript", body); s != 400 {
 				t.Errorf("%s: %d %v", name, s, b)
@@ -308,16 +308,16 @@ func TestSessionLifecycle(t *testing.T) {
 	})
 	t.Run("文字起こしを保存して終了する", func(t *testing.T) {
 		s, b := e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{
-			"status": "completed", "endedAt": "2026-12-05T10:10:00Z",
+			"status": "completed", "endedAt": "2099-12-05T10:10:00Z",
 			"turns": []any{
-				map[string]any{"seq": 0, "speaker": "interviewer", "text": "自己紹介をどうぞ", "spokenAt": "2026-12-05T10:00:05Z"},
-				map[string]any{"seq": 1, "speaker": "candidate", "text": "はじめまして", "spokenAt": "2026-12-05T10:00:20Z"},
+				map[string]any{"seq": 0, "speaker": "interviewer", "text": "自己紹介をどうぞ", "spokenAt": "2099-12-05T10:00:05Z"},
+				map[string]any{"seq": 1, "speaker": "candidate", "text": "はじめまして", "spokenAt": "2099-12-05T10:00:20Z"},
 			},
 		})
-		if s != 200 || b["status"] != "completed" || b["endedAt"] != "2026-12-05T10:10:00Z" {
+		if s != 200 || b["status"] != "completed" || b["endedAt"] != "2099-12-05T10:10:00Z" {
 			t.Fatalf("%d %v", s, b)
 		}
-		s, b = e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "aborted", "endedAt": "2026-12-05T10:11:00Z", "turns": []any{}})
+		s, b = e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "aborted", "endedAt": "2099-12-05T10:11:00Z", "turns": []any{}})
 		wantError(t, s, b, 409, "conflict")
 	})
 	t.Run("評価を生成し、二重生成は409", func(t *testing.T) {
@@ -430,13 +430,13 @@ func TestEvaluation_Errors(t *testing.T) {
 	finish := func(skillID string, turns []any) string {
 		_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": skillID})
 		id := b["sessionId"].(string)
-		s, rb := e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "completed", "endedAt": "2026-12-05T10:10:00Z", "turns": turns})
+		s, rb := e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "completed", "endedAt": "2099-12-05T10:10:00Z", "turns": turns})
 		if s != 200 {
 			t.Fatalf("transcript: %d %v", s, rb)
 		}
 		return id
 	}
-	turns := []any{map[string]any{"seq": 0, "speaker": "candidate", "text": "回答", "spokenAt": "2026-12-05T10:00:05Z"}}
+	turns := []any{map[string]any{"seq": 0, "speaker": "candidate", "text": "回答", "spokenAt": "2099-12-05T10:00:05Z"}}
 
 	t.Run("文字起こし無しは422", func(t *testing.T) {
 		id := finish(e.standard.ID, []any{})
