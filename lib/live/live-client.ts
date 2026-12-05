@@ -1,16 +1,38 @@
 /**
  * 面接官(Gemini Live API)との接続の境界。
- * 画面と進行ロジックはこのインターフェースだけを知る。実接続(WSS・音声入出力)は別途実装する。
+ * 画面と進行ロジックはこのインターフェースだけを知る。実接続は live-session.ts(WebSocket)と
+ * browser-audio.ts(AudioWorklet)が担い、モック有効時だけ台本どおりに話す面接官に差し替わる。
  */
+import { LiveError } from "./live-error";
 
-export type LiveMessage = { speaker: "interviewer" | "user"; text: string };
+/**
+ * 文字起こしのイベント。
+ * - message: 1 つの発話がまとまって届いた(台本のモック)
+ * - chunk: 発話の断片(Live API の文字起こしは断片で届く)
+ * - turn-end: ターンの区切り(面接官の応答の終わり・割り込み)
+ */
+export type LiveTranscriptEvent = {
+  speaker: "interviewer" | "user";
+  text: string;
+  kind?: "message" | "chunk" | "turn-end";
+};
+
+/** 接続の状態の通知。error の canRetry が true なら connection.retry() で会話を続けられる。 */
+export type LiveStatus =
+  | { phase: "live" }
+  | { phase: "reconnecting" }
+  | { phase: "error"; error: LiveError };
 
 export type LiveConnectParams = {
   /** POST /api/sessions が返した Live プロキシの接続チケット */
   token: string;
   model: string;
   /** 面接官・自分の発話(文字起こし)を受け取る */
-  onMessage: (message: LiveMessage) => void;
+  onTranscript: (event: LiveTranscriptEvent) => void;
+  /** 接続中の状態の変化(再接続・切断)を受け取る */
+  onStatus?: (status: LiveStatus) => void;
+  /** WebSocket の接続先(テスト用のモックサーバーなど)。省略時は Gemini の公式エンドポイント */
+  endpoint?: string;
 };
 
 export interface LiveConnection {
@@ -18,22 +40,30 @@ export interface LiveConnection {
   /** 面接官の発話を遮る */
   interrupt(): void;
   setPaused(paused: boolean): void;
+  /** 接続エラー(再開できる状態)からの再試行 */
+  retry(): void;
   close(): void;
 }
 
-/** 面接官との接続がまだ使えない(実接続が未実装)。画面にはメッセージをそのまま出す。 */
-export class LiveUnavailableError extends Error {
-  constructor() {
-    super("面接官との音声接続はまだ利用できません。");
-    this.name = "LiveUnavailableError";
-  }
-}
+export { LiveError };
+
+/** NEXT_PUBLIC_LIVE_ENDPOINT: テスト用の Live サーバー(mocks/live-server.ts)など、接続先の上書き。 */
+const endpointOverride = process.env.NEXT_PUBLIC_LIVE_ENDPOINT || undefined;
 
 export async function connectLive(params: LiveConnectParams): Promise<LiveConnection> {
-  // モック有効時は、台本どおりに話す面接官でセッションの流れを確認できる
-  if (process.env.NEXT_PUBLIC_API_MOCKING === "enabled") {
+  // API モック有効時は、台本どおりに話す面接官でセッションの流れを確認できる(接続先の上書きが無いとき)
+  if (process.env.NEXT_PUBLIC_API_MOCKING === "enabled" && !endpointOverride) {
     const { connectMockLive } = await import("@/mocks/live");
     return connectMockLive(params);
   }
-  throw new LiveUnavailableError();
+  const [{ LiveSession }, { createBrowserAudio }] = await Promise.all([
+    import("./live-session"),
+    import("./browser-audio"),
+  ]);
+  const session = new LiveSession(
+    { ...params, endpoint: params.endpoint ?? endpointOverride },
+    { audio: createBrowserAudio(), createSocket: (url) => new WebSocket(url) },
+  );
+  await session.start();
+  return session;
 }

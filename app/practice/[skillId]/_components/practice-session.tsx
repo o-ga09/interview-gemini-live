@@ -11,6 +11,7 @@ import { PracticeSetupCard } from "@/components/features/practice/practice-setup
 import { ProfileShareFieldset } from "@/components/features/practice/profile-share-fieldset";
 import { SelfViewTile } from "@/components/features/practice/self-view-tile";
 import { TranscriptPanel } from "@/components/features/practice/transcript-panel";
+import { Cluster } from "@/components/common/stack";
 import { Text } from "@/components/common/text";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { useMicCheck } from "@/hooks/use-mic-check";
 import { usePracticeSession } from "@/hooks/use-practice-session";
 import { DEFAULT_SHARE, SHARE_OPTIONS, type ShareId, interviewerStatus } from "@/lib/practice";
+import { canEnd, inInterview } from "@/lib/practice-phase";
 import type { SkillView } from "@/lib/skill-definition";
 
 /** 準備中・接続中のカードと、面接中の画面を切り替える。 */
@@ -34,9 +36,7 @@ export function PracticeSession({ skill }: { skill: SkillView }) {
   });
   const mic = useMicCheck(session.phase === "ready");
 
-  const inInterview = session.phase === "live" || session.phase === "ending";
-
-  if (!inInterview) {
+  if (!inInterview(session.phase)) {
     return (
       <PracticeSetupCard
         skillType={skill.definition.type}
@@ -108,6 +108,26 @@ export function PracticeSession({ skill }: { skill: SkillView }) {
         />
         <TranscriptPanel messages={session.messages} />
       </PracticeBody>
+      {session.issue ? (
+        <Alert
+          tone="danger"
+          title="接続エラー"
+          action={
+            <Cluster gap="sm">
+              {session.issue.canRetry ? (
+                <Button variant="danger-outline" onClick={session.retry}>
+                  再接続する
+                </Button>
+              ) : null}
+              <Button variant="danger-outline" onClick={session.end}>
+                ここまでの記録を保存して終了
+              </Button>
+            </Cluster>
+          }
+        >
+          {session.issue.message}
+        </Alert>
+      ) : null}
       {session.error ? (
         <Alert
           tone="danger"
@@ -124,7 +144,7 @@ export function PracticeSession({ skill }: { skill: SkillView }) {
       <PracticeControls
         micOn={session.micOn}
         paused={session.paused}
-        disabled={session.phase === "ending"}
+        disabled={!canEnd(session.phase)}
         onToggleMic={session.toggleMic}
         onInterrupt={session.interrupt}
         onPause={session.togglePause}

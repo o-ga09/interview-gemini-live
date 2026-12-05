@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:go": "go test ./...",
+    "mock:live": "node mocks/live-server.ts",
     "db:migrate": "go run ./cmd/migrate",
     "api:lint": "redocly lint",
     "api:build": "sh scripts/build-api-docs.sh"

@@ -1,7 +1,12 @@
 // 画面確認用の面接官。Gemini Live API には接続せず、台本どおりに文字起こしを流す。
-import type { LiveConnectParams, LiveConnection, LiveMessage } from "../lib/live/live-client";
+// WebSocket の Live API を再現したテスト用サーバーは mocks/live-server.ts。
+import type {
+  LiveConnectParams,
+  LiveConnection,
+  LiveTranscriptEvent,
+} from "../lib/live/live-client";
 
-type Line = LiveMessage & { at: number };
+type Line = LiveTranscriptEvent & { at: number };
 
 /** at は、面接開始(一時停止を除く)からの秒数。 */
 export const MOCK_SCRIPT: ReadonlyArray<Line> = [
@@ -34,7 +39,7 @@ export const MOCK_SCRIPT: ReadonlyArray<Line> = [
   },
 ];
 
-export function connectMockLive({ onMessage }: LiveConnectParams): LiveConnection {
+export function connectMockLive({ onTranscript }: LiveConnectParams): LiveConnection {
   let t = 0;
   let paused = false;
   let micOn = true;
@@ -46,7 +51,7 @@ export function connectMockLive({ onMessage }: LiveConnectParams): LiveConnectio
       if (line.at !== t) continue;
       // マイクを切っている間は、自分の発話は届かない
       if (line.speaker === "user" && !micOn) continue;
-      onMessage({ speaker: line.speaker, text: line.text });
+      onTranscript({ speaker: line.speaker, text: line.text, kind: "message" });
     }
   }, 1000);
 
@@ -58,6 +63,7 @@ export function connectMockLive({ onMessage }: LiveConnectParams): LiveConnectio
     setPaused: (p) => {
       paused = p;
     },
+    retry: () => {},
     close: () => clearInterval(timer),
   };
 }

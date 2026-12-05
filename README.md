@@ -79,6 +79,36 @@ Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関�
 
 Vercel(Production は `main`、PR は Preview)にデプロイする。環境変数の一覧、Vercel / Neon / Google OAuth / R2 の設定手順(オーナー作業)、デプロイ後の確認は [docs/deploy.md](docs/deploy.md)。R2 は録音を採用する場合のみ必要で、署名付き URL の下地(`internal/external/r2`)だけを用意してある。
 
+## 練習画面(S-5)の音声対話クライアント
+
+ブラウザが Live API(WebSocket)へ直接つなぐ(ADR-0005 案 A)。実装は `lib/live/`、AudioWorklet は `public/audio/`。
+
+| ファイル | 役割 |
+|---|---|
+| `lib/live/protocol.ts` | メッセージの組み立て・解析(setup / 音声 / 文字起こし / goAway / 再開ハンドル) |
+| `lib/live/live-session.ts` | 接続・再接続(sessionResumption のハンドル、GoAway での切り替え、切断時のバックオフ再試行)・割り込み・ミュート |
+| `lib/live/browser-audio.ts` + `public/audio/*.js` | マイク(AudioWorklet で PCM 16kHz)と再生(AudioWorklet で PCM 24kHz) |
+| `lib/practice-phase.ts` | 画面の状態(準備中 → 接続中 → 面接中 ⇄ 再接続中 → 終了処理中 → 完了 / エラー) |
+| `components/features/practice/transcript-panel.tsx` | 文字起こしを assistant-ui(外部ストア・ランタイム)で表示 |
+
+**実 API キー無しでの検証**: Live API を再現したテスト用サーバー(`mocks/live-server.ts`)がある。
+
+```bash
+pnpm mock:live                       # ws://127.0.0.1:8787 で起動
+# 別ターミナル: API は MSW のモック、Live はこのサーバーへ
+NEXT_PUBLIC_API_MOCKING=enabled NEXT_PUBLIC_LIVE_ENDPOINT=ws://127.0.0.1:8787 pnpm dev
+# 次に始まるセッションで GoAway / 切断を起こす: curl "http://127.0.0.1:8787/__scenario?name=goaway"(drop / dropall も可)
+```
+
+`NEXT_PUBLIC_LIVE_ENDPOINT` が無く `NEXT_PUBLIC_API_MOCKING=enabled` のときは、従来どおり台本どおりに話す面接官(`mocks/live.ts`)になる。`pnpm test` には、実際の `LiveSession` をこのサーバーに WebSocket でつなぐテスト(接続・文字起こし・GoAway・切断・再試行・認証エラー)が含まれる。
+
+**実 API での確認(オーナー向け)**: 上の「Gemini Live API を試す」の準備のうえ、最新の Chrome で `pnpm dev` → ログイン → プロフィール入力 → S-3 で「この面接官で練習を始める」。次を見てほしい(いずれも**未検証**)。
+
+1. マイク許可後、面接官が日本語で話し始める(応答音声が再生され、文字起こしが右に出る)。
+2. 話しかけると自分の発話が文字起こしされ、面接官の話の途中で話し始めると面接官が止まる(割り込み)。「発話を遮る」ボタンでも止まる。
+3. 10 分を超えても会話が続く(「再接続中」を挟んで「面接中」に戻る)。切れたままなら「再接続する」を試す。
+4. 「面接を終了」で文字起こしが保存され、振り返り(S-6)へ移る。
+
 ## ドキュメント
 
 | 文書 | 内容 |
