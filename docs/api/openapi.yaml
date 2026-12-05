@@ -1,0 +1,802 @@
+openapi: 3.1.0
+info:
+  title: 面接練習アプリ API
+  version: 0.1.0
+  summary: Gemini Live API を使った AI 面接練習アプリの HTTP/JSON API
+  description: |
+    Go Route Handlers(`app/api/**/route.go`)で実装する API の仕様。
+    実装言語に依存しない HTTP 仕様として固定する(NF-10、ADR-0002)。
+
+    - 個人利用が前提のため、ユーザー(アカウント)の概念は持たない(ADR-0009)。
+    - 認証・アクセス制御の方式は未決定(仕様 §9 Q1)。決まり次第 `securitySchemes` を追加する。
+    - 日時はすべて RFC 3339(UTC)。ID は UUID。
+    - 個人情報(プロフィール・文字起こし本文)をログに出さない(NF-9)。
+
+    人が読む版: [`docs/api/README.md`](https://github.com/o-ga09/interview-gemini-live/blob/main/docs/api/README.md)
+  license:
+    name: UNLICENSED
+    identifier: UNLICENSED
+servers:
+  - url: /
+    description: 同一オリジン(Next.js と Go Route Handlers は同じ Vercel プロジェクト)
+  - url: http://localhost:3000
+    description: ローカル開発(`pnpm dev`)
+tags:
+  - name: system
+    description: 稼働確認
+  - name: sessions
+    description: 練習セッション(S-5 / S-6 / S-7)
+  - name: profile
+    description: プロフィール(S-2)
+  - name: skills
+    description: スキル(S-3 / S-4)
+  - name: data
+    description: データ管理(S-8)
+paths:
+  /api/health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: 稼働確認
+      responses:
+        "200":
+          description: 稼働中
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /api/sessions:
+    post:
+      tags: [sessions]
+      operationId: createSession
+      summary: セッション作成とエフェメラルトークン発行
+      description: |
+        スキルとプロフィールからシステムインストラクションをサーバー側で組み立て、
+        Gemini の `auth_tokens` でエフェメラルトークンを発行する(`uses: 1`、モデルと設定を固定)。
+        ブラウザはこのトークンで Live API へ WSS 直結する(ADR-0005 案 A)。
+        システムインストラクションの内容はブラウザへ返さない。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          description: セッションを作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateSessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [sessions]
+      operationId: listSessions
+      summary: セッション履歴の一覧(新しい順)
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: 前回レスポンスの `nextCursor`
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      operationId: getSession
+      summary: セッション詳細(文字起こし・評価を含む)
+      responses:
+        "200":
+          description: 詳細
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [sessions]
+      operationId: deleteSession
+      summary: セッションを削除する(文字起こし・評価・録音も削除)
+      responses:
+        "204":
+          description: 削除した
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/sessions/{id}/transcript:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: saveTranscript
+      summary: 終了時の文字起こしとメタデータを保存する
+      description: |
+        セッションを終了状態にし、文字起こしを保存する。保存の可否はプライバシー設定に従う
+        (仕様 §7)。保存しない設定の場合も `status` / `endedAt` は更新し、`turns` は破棄する。
+        セッションが `active` でない場合は 409。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTranscriptRequest"
+      responses:
+        "200":
+          description: 保存した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/sessions/{id}/evaluation:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: createEvaluation
+      summary: "評価を生成する(案 B: 終了後にテキストモデルで生成)"
+      description: |
+        保存済みの文字起こしとスキルの評価基準から評価を生成して保存する。
+        評価は本人の振り返り専用で、共有機能は無い(ADR-0009)。
+        生成方法は未確定(仕様 §9 Q3)のため `method` に記録する。
+      responses:
+        "201":
+          description: 生成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Evaluation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/profile:
+    get:
+      tags: [profile]
+      operationId: getProfile
+      summary: プロフィールを取得する
+      description: 個人利用のためプロフィールは 1 件。未入力なら 404。
+      responses:
+        "200":
+          description: プロフィール
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [profile]
+      operationId: putProfile
+      summary: プロフィールを作成または更新する(全置換)
+      description: 未登録なら作成(201)、登録済みなら全置換(200)。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileInput"
+      responses:
+        "200":
+          description: 更新した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "201":
+          description: 作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [profile]
+      operationId: deleteProfile
+      summary: プロフィールを削除する
+      description: 過去セッションのスナップショットは削除しない(ADR-0012 の方針に従う)。
+      responses:
+        "204":
+          description: 削除した
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/skills:
+    get:
+      tags: [skills]
+      operationId: listSkills
+      summary: スキル一覧(各 slug の最新バージョンのみ)
+      parameters:
+        - name: kind
+          in: query
+          schema:
+            $ref: "#/components/schemas/SkillKind"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Skill"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [skills]
+      operationId: createSkill
+      summary: 自作スキルを作成する(version 1)
+      description: 複製(F-8)は、既存スキルの `body` を指定して新しい `slug` で作成する。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSkillRequest"
+      responses:
+        "201":
+          description: 作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/skills/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SkillId"
+    get:
+      tags: [skills]
+      operationId: getSkill
+      summary: スキルを取得する
+      responses:
+        "200":
+          description: スキル
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [skills]
+      operationId: updateSkill
+      summary: 自作スキルを更新する(新バージョンを追加)
+      description: |
+        スキルは (slug, version) ごとの不変レコード。更新は新バージョンの追加で表し、
+        新バージョンの Skill(別の `id`)を返す。標準スキルは読み取り専用で 403。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSkillRequest"
+      responses:
+        "200":
+          description: 新バージョンを作成した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [skills]
+      operationId: deleteSkill
+      summary: 自作スキルを削除する
+      description: 標準スキルは 403。セッションから参照されているバージョンは 409。
+      responses:
+        "204":
+          description: 削除した
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/data:
+    delete:
+      tags: [data]
+      operationId: deleteAllData
+      summary: 全データを削除する(S-8)
+      description: |
+        プロフィール・自作スキル・セッション・文字起こし・評価・録音をすべて削除する。
+        標準スキルは削除しない。取り消せないため、UI 側で確認を挟むこと。
+        確認トークンとして `confirm=delete-all` を必須とする。
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          schema:
+            type: string
+            const: delete-all
+      responses:
+        "204":
+          description: 削除した
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  parameters:
+    SessionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SkillId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: リクエストが不正(形式・必須項目・検証エラー)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: invalid_request
+            message: name は必須です。
+    Forbidden:
+      description: 操作が許可されていない(標準スキルの変更など)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: forbidden
+            message: 標準スキルは変更できません。
+    NotFound:
+      description: リソースが存在しない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: not_found
+            message: 指定されたリソースが見つかりません。
+    Conflict:
+      description: 状態の競合(重複・終了済みセッションへの再保存・参照中の削除など)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: conflict
+            message: すでに終了したセッションです。
+    Unprocessable:
+      description: 形式は正しいが処理できない(必要なプロフィール項目が未入力、文字起こしが無い等)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: unprocessable
+            message: このスキルには志望先の入力が必要です。
+    UpstreamError:
+      description: Gemini API など外部サービスの呼び出しに失敗
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: upstream_error
+            message: トークンの発行に失敗しました。時間をおいて再試行してください。
+    InternalError:
+      description: 予期しない内部エラー(詳細は返さない)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: internal_error
+            message: サーバーでエラーが発生しました。
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - forbidden
+            - not_found
+            - conflict
+            - unprocessable
+            - upstream_error
+            - internal_error
+        message:
+          type: string
+          description: 利用者に表示できる日本語メッセージ。個人情報を含めない。
+    SessionStatus:
+      type: string
+      enum: [active, completed, aborted]
+      description: 進行中 / 正常終了 / 中断(エラー・切断で終了)
+    SkillKind:
+      type: string
+      enum: [standard, custom]
+    ProfileScope:
+      type: string
+      enum: [workHistory, skills, education, target, selfPr]
+    Speaker:
+      type: string
+      enum: [interviewer, candidate]
+    WorkHistoryItem:
+      type: object
+      required: [company, role]
+      properties:
+        company:
+          type: string
+        role:
+          type: string
+        from:
+          type: string
+          pattern: "^\\d{4}-\\d{2}$"
+          examples: ["2019-04"]
+        to:
+          type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}$"
+          description: 在籍中は null
+        achievements:
+          type: array
+          items:
+            type: string
+    EducationItem:
+      type: object
+      required: [school]
+      properties:
+        school:
+          type: string
+        field:
+          type: string
+        graduatedOn:
+          type: string
+          pattern: "^\\d{4}-\\d{2}$"
+    Target:
+      type: object
+      description: 志望先
+      properties:
+        company:
+          type: string
+        role:
+          type: string
+        jobSummary:
+          type: string
+          description: 求人要約
+    ProfileInput:
+      type: object
+      description: |
+        面接練習に不要な項目(氏名・連絡先・住所)は持たない(仕様 §7.2)。
+      properties:
+        workHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkHistoryItem"
+          default: []
+        skills:
+          type: array
+          items:
+            type: string
+          default: []
+        education:
+          type: array
+          items:
+            $ref: "#/components/schemas/EducationItem"
+          default: []
+        target:
+          $ref: "#/components/schemas/Target"
+        selfPr:
+          type: string
+          default: ""
+          maxLength: 4000
+    Profile:
+      allOf:
+        - $ref: "#/components/schemas/ProfileInput"
+        - type: object
+          required: [id, createdAt, updatedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+      example:
+        id: 7b0f3a5e-2f55-4c43-9a43-3c1f6f4a9d10
+        workHistory:
+          - company: 株式会社サンプル
+            role: バックエンドエンジニア
+            from: "2019-04"
+            to: null
+            achievements: [決済基盤の移行を主導した]
+        skills: [Go, PostgreSQL]
+        education:
+          - school: サンプル大学
+            field: 情報工学
+            graduatedOn: "2019-03"
+        target:
+          company: 株式会社ターゲット
+          role: テックリード
+          jobSummary: 決済プラットフォームの設計と開発
+        selfPr: 小さく作って早く検証することを大切にしています。
+        createdAt: "2026-12-05T01:00:00Z"
+        updatedAt: "2026-12-05T01:00:00Z"
+    Skill:
+      type: object
+      required: [id, slug, version, kind, name, body, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: (slug, version) ごとの ID。セッションはこの ID を参照する。
+        slug:
+          type: string
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+        version:
+          type: integer
+          minimum: 1
+        kind:
+          $ref: "#/components/schemas/SkillKind"
+        name:
+          type: string
+        body:
+          type: string
+          description: |
+            スキル定義の本文(ペルソナ・質問観点・進行・評価基準など。仕様 §6)。
+            形式(Markdown + frontmatter 等)は未確定(仕様 §6.3)のため、現時点では文字列として扱う。
+        createdAt:
+          type: string
+          format: date-time
+    CreateSkillRequest:
+      type: object
+      required: [slug, name, body]
+      properties:
+        slug:
+          type: string
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+    UpdateSkillRequest:
+      type: object
+      required: [name, body]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+    CreateSessionRequest:
+      type: object
+      required: [skillId]
+      properties:
+        skillId:
+          type: string
+          format: uuid
+        profileScope:
+          type: array
+          description: 面接官 AI に渡すプロフィール項目。省略時は全項目。空配列ならプロフィールを使わない。
+          items:
+            $ref: "#/components/schemas/ProfileScope"
+          uniqueItems: true
+    CreateSessionResponse:
+      type: object
+      required: [sessionId, token, model, expiresAt]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: エフェメラルトークン(`auth_tokens` の `name`)。Live API の `access_token` に渡す。1 回限り。
+        model:
+          type: string
+          description: Live API のモデル名(未確定。ADR-0008)
+        expiresAt:
+          type: string
+          format: date-time
+          description: 新規接続の期限(既定は発行後 1 分)
+    Session:
+      type: object
+      required: [id, skillId, model, status, startedAt, endedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        skillId:
+          type: string
+          format: uuid
+        model:
+          type: string
+        status:
+          $ref: "#/components/schemas/SessionStatus"
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: [string, "null"]
+          format: date-time
+    SessionList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+        nextCursor:
+          type: [string, "null"]
+          description: 次ページが無ければ null
+    TranscriptTurn:
+      type: object
+      required: [seq, speaker, text, spokenAt]
+      properties:
+        seq:
+          type: integer
+          minimum: 0
+          description: セッション内の連番(0 始まり、一意)
+        speaker:
+          $ref: "#/components/schemas/Speaker"
+        text:
+          type: string
+        spokenAt:
+          type: string
+          format: date-time
+    SaveTranscriptRequest:
+      type: object
+      required: [status, endedAt, turns]
+      properties:
+        status:
+          type: string
+          enum: [completed, aborted]
+        endedAt:
+          type: string
+          format: date-time
+        turns:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptTurn"
+    EvaluationScore:
+      type: object
+      required: [criterion, score, maxScore, comment]
+      properties:
+        criterion:
+          type: string
+          description: スキルの評価基準名
+        score:
+          type: number
+          minimum: 0
+        maxScore:
+          type: number
+          exclusiveMinimum: 0
+        comment:
+          type: string
+    Evaluation:
+      type: object
+      required: [id, sessionId, scores, summary, method, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        scores:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvaluationScore"
+        summary:
+          type: string
+          description: 総評
+        method:
+          type: string
+          description: 生成方法(例 `post-session-text-model`)。案 A/B 未決定のため自由文字列。
+        createdAt:
+          type: string
+          format: date-time
+    SessionDetail:
+      allOf:
+        - $ref: "#/components/schemas/Session"
+        - type: object
+          required: [transcript, evaluation]
+          properties:
+            transcript:
+              type: array
+              items:
+                $ref: "#/components/schemas/TranscriptTurn"
+            evaluation:
+              oneOf:
+                - $ref: "#/components/schemas/Evaluation"
+                - type: "null"

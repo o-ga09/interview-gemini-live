@@ -34,6 +34,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm api:lint
       - run: pnpm test
       - run: go vet ./...
       - run: test -z "$(gofmt -l .)"

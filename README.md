@@ -70,6 +70,7 @@ Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関�
 | [docs/requirements/01-problem-and-needs.md](docs/requirements/01-problem-and-needs.md) | 課題・ペルソナ・要求 |
 | [docs/requirements/02-requirements.md](docs/requirements/02-requirements.md) | 機能要件・非機能要件・優先度 |
 | [docs/requirements/03-specification.md](docs/requirements/03-specification.md) | 画面・セッションの流れ・データ・API 境界・スキル機構・プライバシー・音声保存方針 |
+| [docs/api/README.md](docs/api/README.md) | API 仕様(OpenAPI は [openapi.yaml](docs/api/openapi.yaml)、モックは `mocks/`) |
 | [docs/design/README.md](docs/design/README.md) | デザイン方針(TaviNikkiy Design System をベースに配色のみ変更) |
 | [docs/design/color-tokens.md](docs/design/color-tokens.md) | 新カラートークン(light / dark)とコントラスト |
 | [docs/adr/README.md](docs/adr/README.md) | ADR 一覧と追加手順(MADR 4.0) |

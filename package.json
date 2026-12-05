@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:go": "go test ./...",
-    "db:migrate": "go run ./cmd/migrate"
+    "db:migrate": "go run ./cmd/migrate",
+    "api:lint": "redocly lint",
+    "api:build": "sh scripts/build-api-docs.sh"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.38",
@@ -20,10 +22,12 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@redocly/cli": "^2.87.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "msw": "^3.0.8",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "postcss": "^8.5.34",

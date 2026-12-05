@@ -1,0 +1,14 @@
+extends:
+  - recommended
+
+apis:
+  main:
+    root: docs/api/openapi.yaml
+
+rules:
+  # アクセス制御の方式が未決定(docs/requirements/03-specification.md §9 Q1)。決まったら有効化する。
+  security-defined: off
+  # localhost はローカル開発用の意図的な記載
+  no-server-example.com: off
+  # 稼働確認と一覧取得は 4XX を返さない
+  operation-4xx-response: off
