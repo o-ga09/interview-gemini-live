@@ -19,6 +19,7 @@
 | [0010](0010-infrastructure-vercel-marketplace-db-r2.md) | インフラは Vercel + Neon(Vercel Marketplace)+ Cloudflare R2 とする(0007 を置き換え) | accepted | 2026-12-03 |
 | [0011](0011-neon-connection-and-migrations.md) | Neon への接続は GORM(pgx)+ pooled 接続、マイグレーションは sql-migrate(direct 接続)とする | proposed | 2026-12-04 |
 | [0012](0012-personal-data-retention-and-snapshot.md) | 個人情報の保護・保存期間・削除手順と Profile スナップショットの方針案 | proposed | 2026-12-04 |
+| [0013](0013-google-login-single-owner.md) | アクセス制御は Google ログイン(許可メールアドレス 1 件)とする | proposed | 2026-12-05 |
 
 ステータス: `proposed`(提案中・オーナー未確認)/ `accepted` / `rejected` / `deprecated` / `superseded by ADR-NNNN`。
 0002〜0004、0009、0010 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の「要確認」事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は未解決です。
