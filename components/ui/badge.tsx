@@ -1,7 +1,15 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
-export type BadgeTone = "neutral" | "primary" | "teal" | "coral" | "violet" | "amber";
+export type BadgeTone =
+  | "neutral"
+  | "primary"
+  | "teal"
+  | "coral"
+  | "violet"
+  | "amber"
+  | "success"
+  | "danger";
 
 // 淡い地(*-bg)+ その上の文字用(*-dark / primary-ink)。彩色そのものは文字色にしない
 const tones: Record<BadgeTone, string> = {
@@ -11,6 +19,8 @@ const tones: Record<BadgeTone, string> = {
   coral: "bg-coral-bg text-coral-dark",
   violet: "bg-violet-bg text-violet-dark",
   amber: "bg-amber-bg text-amber-dark",
+  success: "bg-success-bg text-success",
+  danger: "bg-danger-bg text-danger",
 };
 
 export function Badge({

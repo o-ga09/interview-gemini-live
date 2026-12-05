@@ -65,7 +65,16 @@
 
 - トークン: `app/tokens.css`(値は `--c-*` に集約し、Tailwind の `--color-*` が参照。差し替えは `--c-*` と `lib/color-tokens.ts` の更新のみ)。
 - テーマ切替: OS 設定(`prefers-color-scheme`)に従い、`<html data-theme="light|dark">` で上書き可能(§4 の「要確認」への暫定対応。オーナー確認後に確定)。
-- コンポーネント: `components/ui/`(Button / Card / Input / Badge / Switch)。
+- コンポーネント: `components/ui/`(Button / Card / Input / Badge / Switch / Textarea / Select / Checkbox / Alert / Progress / Table / icons)。
+- 画面設計(§7)から起こした部品(画面は含まない。画面側は部品を組み合わせるだけにする):
+  - `components/common/`: Stack・Cluster・Grid(レイアウト)/ PageHeader / SectionCard / FormField / DescriptionList / ConfirmDialog / AppSidebar・SideNavItem
+  - `components/features/skill/`: SkillCard / SkillStartCard / TopicList / CriteriaWeightList / CriteriaWeightEditor
+  - `components/features/review/`: ScoreSummary / ScoreBadge / CriterionResult / TranscriptBubble
+  - `components/features/session/`: SessionList・SessionListItem / SessionTable
+  - `components/features/practice/`: PracticeSurface / PracticeHeader / PhasePill / InterviewerStage / SelfViewTile / TranscriptPanel / PracticeControls / MicCheckRow / MicLevelMeter / ProfileShareFieldset
+  - 判定・変換ロジックは `lib/`(`skill.ts` 重み合計 / `score.ts` 点数表示 / `practice.ts` マイクレベル・読み上げ時間)に切り出し、Vitest でテスト。
+- 練習画面(S-5)は常にダーク。`<PracticeSurface>`(`data-theme="dark"`)の範囲だけトークンがダーク値に切り替わるよう、`tokens.css` のダーク定義は `:root` 限定にしていない。
+- 画面設計に合わせ、Button の md を 44px・Input を 44px に変更し、Button に `danger` / `danger-outline` / `xl`、Badge に `success` / `danger` を追加した。
 - コントラストは `lib/contrast.test.ts`(Vitest)で light/dark 両方を検証。
 
 ## 7. 画面デザインの正本(SSOT)

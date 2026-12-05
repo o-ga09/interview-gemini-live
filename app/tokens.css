@@ -115,7 +115,8 @@
   }
 }
 
-:root[data-theme="dark"] {
+/* :root 限定にしない: 練習画面など一部だけダークにする入れ子(<div data-theme="dark">)でも効かせる */
+[data-theme="dark"] {
   --c-main-bg: #0f1420;
   --c-sheet-bg: #181e2d;
   --c-main-body: #f1f4fa;
