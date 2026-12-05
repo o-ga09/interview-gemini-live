@@ -26,16 +26,14 @@ import {
 
 export type ReviewViewProps = {
   data: SessionDetailView;
-  /** 評価を生成したら取り直す */
-  onChanged: () => void;
 };
 
 /** 振り返り画面の本体(総合評価・基準ごとの結果・文字起こし)。評価が無いときは生成を促す。 */
-export function ReviewView({ data, onChanged }: ReviewViewProps) {
+export function ReviewView({ data }: ReviewViewProps) {
   const { detail, skillName } = data;
   const router = useRouter();
   const deletion = useDeleteSession(() => router.push("/history"));
-  const generation = useGenerateEvaluation(detail.id, onChanged);
+  const generation = useGenerateEvaluation(detail.id);
 
   const evaluation = detail.evaluation;
   const total = averageScore(evaluation);

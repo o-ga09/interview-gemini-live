@@ -18,12 +18,11 @@ import type { Profile } from "@/lib/api/types";
 
 export type ProfileEditorProps = {
   profile: Profile | null;
-  onChange: (profile: Profile | null) => void;
 };
 
 /** プロフィールの入力フォーム(志望先・職歴・スキル・学歴・自己 PR)と保存範囲の説明。 */
-export function ProfileEditor({ profile, onChange }: ProfileEditorProps) {
-  const editor = useProfileEditor(profile, onChange);
+export function ProfileEditor({ profile }: ProfileEditorProps) {
+  const editor = useProfileEditor(profile);
   const { form } = editor;
 
   return (

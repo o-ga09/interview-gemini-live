@@ -8,8 +8,6 @@ import { ProfileEditor } from "./profile-editor";
 export function ProfileClient() {
   const profile = useProfile();
   return (
-    <ResourceView resource={profile}>
-      {(data) => <ProfileEditor profile={data} onChange={profile.mutate} />}
-    </ResourceView>
+    <ResourceView resource={profile}>{(data) => <ProfileEditor profile={data} />}</ResourceView>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api/client";
 import { type LiveConnection, connectLive } from "@/lib/live/live-client";
@@ -13,6 +14,7 @@ import {
   toTurns,
 } from "@/lib/practice";
 import type { TranscriptMessage } from "@/lib/session-view";
+import { queryKeys } from "./query-keys";
 
 export type PracticePhase = "ready" | "connecting" | "live" | "ending";
 
@@ -52,6 +54,7 @@ export function usePracticeSession({
   const connection = useRef<LiveConnection | null>(null);
   const sessionId = useRef<string | null>(null);
   const startedAt = useRef<Date | null>(null);
+  const client = useQueryClient();
   const elapsedRef = useRef(0);
   const messagesRef = useRef<TimedMessage[]>([]);
   const micRef = useRef(true);
@@ -130,8 +133,10 @@ export function usePracticeSession({
         if (!(e instanceof ApiError)) throw e;
       });
     }
+    // 新しいセッションが履歴に載るよう、履歴まわりのキャッシュを古いものとして扱う
+    await client.invalidateQueries({ queryKey: queryKeys.sessions.all });
     onFinishedRef.current(id);
-  }, []);
+  }, [client]);
 
   // 面接中は 1 秒ごとに経過を進める(一時停止中は止める)。想定時間に達したら自動で終了する
   useEffect(() => {

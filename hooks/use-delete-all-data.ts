@@ -1,30 +1,32 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/lib/api/client";
-import { useAction } from "./use-action";
+import { errorMessage } from "./resource";
 
-/** 全データ削除の確認から実行まで(設定・プライバシー画面)。 */
+/** 全データ削除の確認から実行まで(設定・プライバシー画面)。成功すると、API のキャッシュをすべて捨てる。 */
 export function useDeleteAllData() {
+  const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState(false);
-  const action = useAction();
+  const mutation = useMutation({
+    mutationFn: () => api.data.removeAll(),
+    onSuccess: () => client.resetQueries(),
+  });
 
   return {
     open,
-    done,
-    error: action.error,
-    pending: action.pending,
+    done: mutation.isSuccess,
+    error: mutation.error ? errorMessage(mutation.error) : null,
+    pending: mutation.isPending,
     ask: () => {
-      action.clearError();
-      setDone(false);
+      mutation.reset();
       setOpen(true);
     },
     cancel: () => setOpen(false),
-    async confirm() {
+    confirm() {
       setOpen(false);
-      const res = await action.run(() => api.data.removeAll());
-      if (res) setDone(true);
+      mutation.mutate();
     },
   };
 }

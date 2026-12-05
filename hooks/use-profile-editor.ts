@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/lib/api/client";
 import type { Profile } from "@/lib/api/types";
@@ -12,15 +13,25 @@ import {
   removeWorkHistory,
   updateWorkHistory,
 } from "@/lib/profile";
-import { useAction } from "./use-action";
+import { queryKeys } from "./query-keys";
+import { errorMessage } from "./resource";
 
-/** プロフィール画面の入力状態と、保存・削除。 */
-export function useProfileEditor(profile: Profile | null, onChange: (p: Profile | null) => void) {
+/** プロフィール画面の入力状態と、保存・削除。成功するとプロフィールのキャッシュを更新する(再取得は待たない)。 */
+export function useProfileEditor(profile: Profile | null) {
+  const client = useQueryClient();
   const [form, setForm] = useState<ProfileForm>(() => formFromProfile(profile));
   const [invalid, setInvalid] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const action = useAction();
+  const saveMutation = useMutation({
+    mutationFn: (input: Parameters<typeof api.profile.save>[0]) => api.profile.save(input),
+    onSuccess: (res) => client.setQueryData(queryKeys.profile, res),
+  });
+  const removeMutation = useMutation({
+    mutationFn: () => api.profile.remove(),
+    onSuccess: () => client.setQueryData(queryKeys.profile, null),
+  });
+  const failure = saveMutation.error ?? removeMutation.error;
 
   const touch = () => {
     setSaved(false);
@@ -32,9 +43,9 @@ export function useProfileEditor(profile: Profile | null, onChange: (p: Profile 
     /** 保存済みのプロフィールがあるか(削除できるか) */
     persisted: profile !== null,
     saved,
-    pending: action.pending,
+    pending: saveMutation.isPending || removeMutation.isPending,
     /** 入力の誤り、または API のエラー */
-    problem: invalid ?? action.error,
+    problem: invalid ?? (failure ? errorMessage(failure) : null),
     confirmingDelete,
 
     setField(patch: Partial<Omit<ProfileForm, "workHistory">>) {
@@ -61,10 +72,12 @@ export function useProfileEditor(profile: Profile | null, onChange: (p: Profile 
         return;
       }
       setInvalid(null);
-      const res = await action.run(() => api.profile.save(result.input));
-      if (res) {
+      removeMutation.reset();
+      try {
+        await saveMutation.mutateAsync(result.input);
         setSaved(true);
-        onChange(res.value);
+      } catch {
+        // エラーは saveMutation.error として problem に出る
       }
     },
 
@@ -72,11 +85,13 @@ export function useProfileEditor(profile: Profile | null, onChange: (p: Profile 
     cancelDelete: () => setConfirmingDelete(false),
     async confirmDelete() {
       setConfirmingDelete(false);
-      const res = await action.run(() => api.profile.remove());
-      if (res) {
+      saveMutation.reset();
+      try {
+        await removeMutation.mutateAsync();
         setForm(formFromProfile(null));
         setSaved(false);
-        onChange(null);
+      } catch {
+        // エラーは removeMutation.error として problem に出る
       }
     },
   };

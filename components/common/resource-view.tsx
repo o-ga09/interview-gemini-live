@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { Resource } from "@/hooks/use-resource";
+import type { Resource } from "@/hooks/resource";
 import { PageSkeleton } from "./skeleton";
 
 export type ResourceViewProps<T> = {

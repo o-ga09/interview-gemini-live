@@ -15,9 +15,7 @@ export function HistoryClient() {
         title="履歴"
         description="過去のセッションの文字起こしと評価を、いつでも見返せます。あなただけが閲覧できます。"
       />
-      <ResourceView resource={sessions}>
-        {(rows) => <HistoryList rows={rows} onDeleted={sessions.reload} />}
-      </ResourceView>
+      <ResourceView resource={sessions}>{(rows) => <HistoryList rows={rows} />}</ResourceView>
     </Stack>
   );
 }

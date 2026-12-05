@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/lib/api/client";
 import type { Skill } from "@/lib/api/types";
@@ -12,7 +13,8 @@ import {
   serializeSkillDefinition,
   validateSkillForm,
 } from "@/lib/skill-definition";
-import { useAction } from "./use-action";
+import { queryKeys } from "./query-keys";
+import { errorMessage } from "./resource";
 
 export type SkillEditorMode = "create" | "duplicate" | "update";
 
@@ -20,7 +22,19 @@ export type SkillEditorMode = "create" | "duplicate" | "update";
 export function useSkillEditor(skill: Skill | null, mode: SkillEditorMode, onSaved: () => void) {
   const [form, setForm] = useState<SkillForm>(() => formFromSkill(skill, mode === "duplicate"));
   const [attempted, setAttempted] = useState(false);
-  const action = useAction();
+  const client = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (input: { name: string; body: string }) =>
+      mode === "update" && skill
+        ? api.skills.update(skill.id, input)
+        : api.skills.create({ slug: newCustomSlug(crypto.randomUUID()), ...input }),
+    // スキル名は履歴の表示にも使うので、スキルと履歴の両方を取り直す
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.skills.all }),
+        client.invalidateQueries({ queryKey: queryKeys.sessions.list() }),
+      ]),
+  });
 
   const problem = validateSkillForm(form);
   const weightTotal = totalWeight(form.criteria);
@@ -30,8 +44,8 @@ export function useSkillEditor(skill: Skill | null, mode: SkillEditorMode, onSav
     weightTotal,
     /** 保存を試みた後、または重みの合計が不正なときに出す入力エラー */
     problem: attempted || weightTotal !== WEIGHT_TOTAL ? problem : null,
-    apiError: action.error,
-    pending: action.pending,
+    apiError: mutation.error ? errorMessage(mutation.error) : null,
+    pending: mutation.isPending,
 
     patch(patch: Partial<SkillForm>) {
       setForm((f) => ({ ...f, ...patch }));
@@ -51,12 +65,12 @@ export function useSkillEditor(skill: Skill | null, mode: SkillEditorMode, onSav
       if (validateSkillForm(form) !== null) return;
       const body = serializeSkillDefinition(definitionFromForm(form));
       const name = form.name.trim();
-      const res = await action.run(() =>
-        mode === "update" && skill
-          ? api.skills.update(skill.id, { name, body })
-          : api.skills.create({ slug: newCustomSlug(crypto.randomUUID()), name, body }),
-      );
-      if (res) onSaved();
+      try {
+        await mutation.mutateAsync({ name, body });
+        onSaved();
+      } catch {
+        // エラーは mutation.error として apiError に出る
+      }
     },
   };
 }

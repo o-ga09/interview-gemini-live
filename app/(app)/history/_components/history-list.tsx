@@ -15,17 +15,15 @@ import { type SessionSummary, filterBySkill, skillFilterOptions } from "@/lib/se
 
 export type HistoryListProps = {
   rows: ReadonlyArray<SessionSummary>;
-  /** 削除できたら一覧を取り直す */
-  onDeleted: () => void;
 };
 
 const ALL = "";
 
 /** 履歴の絞り込みと一覧、削除の確認。 */
-export function HistoryList({ rows, onDeleted }: HistoryListProps) {
+export function HistoryList({ rows }: HistoryListProps) {
   const router = useRouter();
   const [skillId, setSkillId] = useState(ALL);
-  const deletion = useDeleteSession(onDeleted);
+  const deletion = useDeleteSession();
 
   if (rows.length === 0) {
     return (
