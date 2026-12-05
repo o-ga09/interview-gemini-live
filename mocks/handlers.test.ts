@@ -112,6 +112,29 @@ describe("sessions", () => {
     expect((await call("GET", `/api/sessions/${sessionId}`)).status).toBe(404);
   });
 
+  it("文字起こしを保存しないセッションは、本文の turns で評価でき、turns は保存されない", async () => {
+    const { sessionId } = await (
+      await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id })
+    ).json();
+    await call("POST", `/api/sessions/${sessionId}/transcript`, {
+      status: "completed",
+      endedAt: "2026-12-05T02:00:00Z",
+      turns: [],
+    });
+    const turns = [
+      { seq: 0, speaker: "candidate", text: "こんにちは", spokenAt: "2026-12-05T01:59:00Z" },
+    ];
+    expect(
+      (await call("POST", `/api/sessions/${sessionId}/evaluation`, { turns: [] })).status,
+    ).toBe(422);
+    expect((await call("POST", `/api/sessions/${sessionId}/evaluation`, { turns })).status).toBe(
+      201,
+    );
+    const detail = await (await call("GET", `/api/sessions/${sessionId}`)).json();
+    expect(detail.transcript).toHaveLength(0);
+    expect(detail.evaluation.sessionId).toBe(sessionId);
+  });
+
   it("transcript の body が不正なら 400", async () => {
     const res = await call("POST", `/api/sessions/${SESSION_COMPLETED.id}/transcript`, {
       status: "x",

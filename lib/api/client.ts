@@ -1,6 +1,7 @@
 import type {
   ApiErrorBody,
   ApiErrorCode,
+  CreateEvaluationRequest,
   CreateSessionRequest,
   CreateSessionResponse,
   CreateSkillRequest,
@@ -87,7 +88,8 @@ export const api = {
       request<CreateSessionResponse>("POST", "/api/sessions", input),
     saveTranscript: (id: string, input: SaveTranscriptRequest) =>
       request<Session>("POST", `/api/sessions/${id}/transcript`, input),
-    createEvaluation: (id: string) => request<Evaluation>("POST", `/api/sessions/${id}/evaluation`),
+    createEvaluation: (id: string, input?: CreateEvaluationRequest) =>
+      request<Evaluation>("POST", `/api/sessions/${id}/evaluation`, input),
     remove: (id: string) => request<void>("DELETE", `/api/sessions/${id}`),
   },
   usage: {

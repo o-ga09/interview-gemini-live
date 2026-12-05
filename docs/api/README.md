@@ -13,7 +13,7 @@
 >
 > - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008 は proposed)。一覧と設定手順は [deploy.md](../deploy.md)。
 > - 標準スキル(`hr-general` / `tech-interview` / `pressure`)は `internal/skill/standard` に同梱し、プロセスの最初のリクエストで DB に同期する(内容が変わると新バージョン)。自作スキルの作成・更新時は `body` をスキル定義([ADR-0014](../adr/0014-skill-definition-format.md))として検証し、違反は 400(メッセージは `body: ` で始まる)。
-> - 文字起こしの保存可否の設定(仕様 §7)はまだ無いため、`POST /api/sessions/{id}/transcript` は受け取った `turns` を常に保存する。保存しない運用はクライアントが `turns: []` を送る。
+> - 文字起こしの保存は opt-in(仕様 §7)。設定はこのブラウザの localStorage(S-8)で、サーバーには持たない。`POST /api/sessions/{id}/transcript` は受け取った `turns` をそのまま保存するので、保存しないときはクライアントが `turns: []`(終了の記録だけ)を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
 > - セッション作成時、選んだプロフィール項目を `sessions.profile_snapshot` に保存する(ADR-0012 の B3 案)。
 > - 評価は各基準 5 点満点。スキル本文(JSON の `criteria`)に評価基準が無いと 422。
@@ -140,13 +140,13 @@ wss://<host>/api/live?ticket=<token>[&resume=<セッション再開ハンドル>
 ```
 
 - `status` は `completed`(正常終了)か `aborted`(切断・エラー終了)。`active` のセッションにのみ使え、終了済みは 409。
-- 文字起こしの保存は opt-in(仕様 §7.2)。保存しない設定でも `status` / `endedAt` は更新し、`turns` は破棄する。
+- 文字起こしの保存は opt-in(仕様 §7.2)。保存しない設定のときは、クライアントが `turns: []` を送り、サーバーは `status` / `endedAt` だけを更新する(サーバーは設定を持たず、受け取った `turns` をそのまま保存する)。
 - `seq` はセッション内で 0 始まり・一意。
 
 ### `POST /api/sessions/{id}/evaluation`
 
 保存済みの文字起こしとスキルの評価基準から評価を生成する。文字起こしが無ければ 422、生成済みなら 409。
-生成方法は未確定(仕様 §9 Q3)のため `method` に記録する。評価は本人の振り返り専用で共有機能は無い。
+文字起こしを保存しない設定(opt-in)のセッションでは、本文の `turns`(メモリ上の文字起こし)から評価を作る(`turns` は保存しない。保存済みがあればそちらを使い、本文は無視する)。文字起こしは 20 万文字まで(422)。テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが 2 回まで再試行し、それでも失敗なら 502(クライアントは再試行できる)。出力は構造化出力(JSON Schema)で形を固定し、サーバーでも検証する。生成方法(案 B)は [ADR-0016](../adr/0016-evaluation-after-session.md)(proposed)で `method` に記録する。評価は本人の振り返り専用で共有機能は無い。
 
 ## スキルのバージョン
 

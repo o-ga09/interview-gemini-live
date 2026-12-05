@@ -11,16 +11,28 @@ describe("parseSettings", () => {
   });
 
   it("保存した値を読み戻せる", () => {
-    const s = { recordAudio: true, maxMinutes: 45, monthlyMinutes: 600 };
+    const s = { saveTranscript: true, recordAudio: true, maxMinutes: 45, monthlyMinutes: 600 };
     expect(parseSettings(serializeSettings(s))).toEqual(s);
   });
 
   it("範囲外・型違いの項目だけ既定値にする", () => {
-    expect(parseSettings('{"recordAudio":"yes","maxMinutes":0,"monthlyMinutes":120}')).toEqual({
+    expect(
+      parseSettings('{"saveTranscript":1,"recordAudio":"yes","maxMinutes":0,"monthlyMinutes":120}'),
+    ).toEqual({
+      saveTranscript: false,
       recordAudio: false,
       maxMinutes: 30,
       monthlyMinutes: 120,
     });
+  });
+});
+
+describe("saveTranscript(opt-in)", () => {
+  it("既定はオフで、true を明示したときだけオン", () => {
+    expect(DEFAULT_SETTINGS.saveTranscript).toBe(false);
+    expect(parseSettings('{"saveTranscript":true}').saveTranscript).toBe(true);
+    expect(parseSettings('{"saveTranscript":"true"}').saveTranscript).toBe(false);
+    expect(parseSettings("{}").saveTranscript).toBe(false);
   });
 });
 
