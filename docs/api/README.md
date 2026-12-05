@@ -11,7 +11,7 @@
 >
 > 実装時の補足(仕様に書かれていない点の判断):
 >
-> - 環境変数: `DATABASE_URL`(必須)、`GEMINI_API_KEY`(未設定でもプロフィール・スキル等は動く。セッション作成と評価生成は 502)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008 は proposed)。
+> - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008 は proposed)。一覧と設定手順は [deploy.md](../deploy.md)。
 > - 標準スキルの同梱は未実装(#9)。DB に標準スキルが無い間、`GET /api/skills` は自作スキルのみを返す。
 > - 文字起こしの保存可否の設定(仕様 §7)はまだ無いため、`POST /api/sessions/{id}/transcript` は受け取った `turns` を常に保存する。保存しない運用はクライアントが `turns: []` を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
@@ -54,7 +54,7 @@
 | メソッド/パス | 用途 | 画面 | 成功 |
 |---|---|---|---|
 | `GET /api/health` | 稼働確認 | - | 200 |
-| `POST /api/sessions` | セッション作成 + エフェメラルトークン発行 | S-5 | 201 |
+| `POST /api/sessions` | セッション作成 + Live プロキシの接続チケット発行 | S-5 | 201 |
 | `GET /api/sessions` | 履歴一覧(新しい順、ページング) | S-1, S-7 | 200 |
 | `GET /api/sessions/{id}` | 詳細(文字起こし・評価込み) | S-6, S-7 | 200 |
 | `DELETE /api/sessions/{id}` | セッション削除 | S-7 | 204 |
@@ -81,12 +81,14 @@ sequenceDiagram
   autonumber
   participant B as ブラウザ
   participant API as /api
-  participant L as Gemini Live API
+  participant P as Live プロキシ(/api/live)
+  participant L as Vertex AI Live API
 
   B->>API: POST /api/sessions {skillId, profileScope}
-  API-->>B: 201 {sessionId, token, model, expiresAt}
-  B->>L: WSS 接続 (access_token=token)
-  Note over B,L: 面接(音声は API を通らない)
+  API-->>B: 201 {sessionId, token(接続チケット), model, expiresAt}
+  B->>P: WSS 接続 (チケットを提示)
+  P->>L: WSS 接続 (OIDC で得たアクセストークン + システムインストラクション)
+  Note over B,L: 面接(音声はプロキシが中継する。Vercel の最大実行時間で切れるため再接続する)
   B->>API: POST /api/sessions/{id}/transcript {status, endedAt, turns}
   API-->>B: 200 Session(completed)
   B->>API: POST /api/sessions/{id}/evaluation
@@ -101,12 +103,12 @@ sequenceDiagram
 // request
 { "skillId": "0b7b6a0e-...", "profileScope": ["workHistory", "target"] }
 // 201
-{ "sessionId": "c1d2e3f4-...", "token": "auth_tokens/...", "model": "gemini-4-live", "expiresAt": "2026-12-05T01:01:00Z" }
+{ "sessionId": "c1d2e3f4-...", "token": "v1.c1d2e3f4-....<署名>", "model": "gemini-4-live", "expiresAt": "2026-12-05T02:00:00Z" }
 ```
 
 - `profileScope` は面接官 AI に渡すプロフィール項目(`workHistory` / `skills` / `education` / `target` / `selfPr`)。省略は全項目、空配列はプロフィールを使わない。
-- システムインストラクション(スキル + プロフィールの合成結果)は**ブラウザに返さない**。トークン発行時にサーバー側で固定する([ADR-0005](../adr/0005-live-api-connection-and-auth.md))。
-- `token` は 1 回限り(`uses: 1`)。`expiresAt` は新規接続の期限(既定は発行後 1 分)。
+- システムインストラクション(スキル + プロフィールの合成結果)と Google のアクセストークンは**ブラウザに返さない**。Live プロキシがサーバー内で扱う([ADR-0005](../adr/0005-live-api-connection-and-auth.md))。
+- `token` は Live プロキシの接続チケット(署名付き。セッション ID と期限だけを持つ)。再接続のたびに `expiresAt`(既定は発行後 1 時間)まで同じチケットを使える。
 - スキルが必須とするプロフィール項目(例: 志望先)が未入力なら 422。
 - `model` は未確定(ADR-0008)。クライアントは返却値を使い、ハードコードしない。
 

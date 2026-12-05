@@ -13,7 +13,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/o-ga09/interview-gemini-live/internal/external/gcpauth"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -33,6 +35,8 @@ type Config struct {
 type Server struct {
 	store  *store.Store
 	gemini gemini.Client
+	// ticket は Live API プロキシへの接続チケットの署名器。
+	ticket *liveticket.Signer
 	cfg    Config
 	log    *slog.Logger
 	// echo は Binder / Validator / JSON シリアライザの設定の入れ物(ルーターとしては使わない)。
@@ -42,14 +46,14 @@ type Server struct {
 // Handler は Server のハンドラ。route.go から (*api.Server).CreateSession のように渡す。
 type Handler func(*Server, *echo.Context) error
 
-func NewServer(st *store.Store, g gemini.Client, cfg Config, log *slog.Logger) *Server {
+func NewServer(st *store.Store, g gemini.Client, ticket *liveticket.Signer, cfg Config, log *slog.Logger) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
 	e := echo.New()
 	e.Validator = newRequestValidator()
 	e.JSONSerializer = strictJSON{}
-	return &Server{store: st, gemini: g, cfg: cfg, log: log, echo: e}
+	return &Server{store: st, gemini: g, ticket: ticket, cfg: cfg, log: log, echo: e}
 }
 
 func (s *Server) now() time.Time { return s.cfg.Now().UTC() }
@@ -58,6 +62,8 @@ func (s *Server) now() time.Time { return s.cfg.Now().UTC() }
 // パスパラメータは Next.js が設定する r.PathValue から読む。
 func (s *Server) Serve(w http.ResponseWriter, r *http.Request, h Handler) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	// Vercel が付ける OIDC トークンを ctx に載せる。Gemini(Vertex AI)の認証に使う(gcpauth)。
+	r = r.WithContext(gcpauth.WithOIDCToken(r.Context(), r.Header.Get(gcpauth.OIDCHeader)))
 	c := echo.NewContext(r, w, s.echo)
 	if err := h(s, c); err != nil {
 		s.handleError(c, err)

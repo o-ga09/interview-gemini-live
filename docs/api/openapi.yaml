@@ -54,12 +54,12 @@ paths:
     post:
       tags: [sessions]
       operationId: createSession
-      summary: セッション作成とエフェメラルトークン発行
+      summary: セッション作成と Live プロキシの接続チケット発行
       description: |
-        スキルとプロフィールからシステムインストラクションをサーバー側で組み立て、
-        Gemini の `auth_tokens` でエフェメラルトークンを発行する(`uses: 1`、モデルと設定を固定)。
-        ブラウザはこのトークンで Live API へ WSS 直結する(ADR-0005 案 A)。
-        システムインストラクションの内容はブラウザへ返さない。
+        スキルとプロフィールを検証してセッションを作り、Live プロキシ(`/api/live`、WebSocket。この仕様の対象外)への
+        接続チケットを発行する。ブラウザはこのチケットでプロキシへ接続し、プロキシがサーバー側で
+        Vertex AI の Live API へ接続する。Vertex AI へは Vercel の OIDC(Workload Identity Federation)で認証し、
+        API キーは使わない。システムインストラクションと Google のトークンはブラウザへ返さない。
       requestBody:
         required: true
         content:
@@ -680,14 +680,16 @@ components:
           format: uuid
         token:
           type: string
-          description: エフェメラルトークン(`auth_tokens` の `name`)。Live API の `access_token` に渡す。1 回限り。
+          description: |
+            Live プロキシへの接続チケット(署名付き。セッション ID と期限だけを持つ)。
+            約 10 分ごとの切断や GoAway での再接続にも、`expiresAt` まで同じチケットを使える。
         model:
           type: string
           description: Live API のモデル名(未確定。ADR-0008)
         expiresAt:
           type: string
           format: date-time
-          description: 新規接続の期限(既定は発行後 1 分)
+          description: チケットの期限(既定は発行後 1 時間)
     Session:
       type: object
       required: [id, skillId, model, status, startedAt, endedAt]

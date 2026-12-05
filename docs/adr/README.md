@@ -11,7 +11,7 @@
 | [0002](0002-nextjs-with-go-route-handlers.md) | Next.js 16.5 を採用し、Route Handler は Go で実装する | accepted | 2026-12-03 |
 | [0003](0003-gemini-live-api.md) | リアルタイム音声対話に Gemini Live API を使用する | accepted | 2026-12-03 |
 | [0004](0004-assistant-ui-for-chat-ui.md) | チャット UI に assistant-ui を使用する(スタイルは Tailwind) | accepted | 2026-12-03 |
-| [0005](0005-live-api-connection-and-auth.md) | Live API への接続はブラウザ直結 + エフェメラルトークンを推奨する | proposed | 2026-12-03 |
+| [0005](0005-live-api-connection-and-auth.md) | Live API への接続はブラウザ直結 + エフェメラルトークンを推奨する | superseded(OIDC + サーバープロキシに変更。本文冒頭の更新を参照) | 2026-12-03 |
 | [0006](0006-design-system-tavinikkiy-color-override.md) | デザインは TaviNikkiy Design System をベースに、カラースキーマのみ変更する | proposed | 2026-12-03 |
 | [0007](0007-infrastructure-cloud-run-tidb-r2.md) | インフラは Cloud Run + TiDB + Cloudflare R2 とする | superseded by ADR-0010 | 2026-12-03 |
 | [0008](0008-model-selection.md) | 使用モデル: gemini-4-neon(オーナー指定)の位置づけと Live 用モデル | proposed | 2026-12-03 |

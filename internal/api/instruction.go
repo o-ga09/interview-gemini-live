@@ -137,7 +137,7 @@ func (d skillDefinition) missingRequirement(v profileView) string {
 }
 
 // buildSystemInstruction は Live API のシステムインストラクションを組み立てる。
-// 内容はブラウザへ返さない(エフェメラルトークンに固定する)。
+// 内容はブラウザへ返さない。Live プロキシがサーバー内で Vertex AI の setup に載せる。
 func buildSystemInstruction(name string, d skillDefinition, v profileView) string {
 	var b strings.Builder
 	b.WriteString("あなたは日本語で面接を行う面接官です。応募者の面接練習に付き合ってください。\n")

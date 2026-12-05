@@ -6,7 +6,7 @@
 export type LiveMessage = { speaker: "interviewer" | "user"; text: string };
 
 export type LiveConnectParams = {
-  /** POST /api/sessions が返したエフェメラルトークン */
+  /** POST /api/sessions が返した Live プロキシの接続チケット */
   token: string;
   model: string;
   /** 面接官・自分の発話(文字起こし)を受け取る */

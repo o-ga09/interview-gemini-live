@@ -19,8 +19,9 @@ const (
 	maxScore         = 5.0 // 評価の満点(各基準)
 	evalMethod       = "post-session-text-model"
 
-	liveTokenNewSessionTTL = time.Minute
-	liveTokenTTL           = 30 * time.Minute
+	// liveTicketTTL は Live プロキシ接続チケットの有効期間。約 10 分ごとの切断や GoAway での再接続にも
+	// 同じチケットを使うため、1 回の面接(最長 30 分程度)より長くする。
+	liveTicketTTL = time.Hour
 )
 
 const (
@@ -93,8 +94,8 @@ func (s *Server) sessionByID(c *echo.Context) (store.Session, error) {
 	return x, nil
 }
 
-// CreateSession はスキルとプロフィールからシステムインストラクションを組み立て、
-// エフェメラルトークンを発行してセッションを作る。
+// CreateSession はスキルとプロフィールを検証してセッションを作り、Live プロキシへの接続チケットを発行する。
+// システムインストラクションと Google のアクセストークンはサーバー内に留め、ブラウザへは返さない。
 func (s *Server) CreateSession(c *echo.Context) error {
 	var req CreateSessionRequest
 	if err := bindBody(c, &req); err != nil {
@@ -131,16 +132,9 @@ func (s *Server) CreateSession(c *echo.Context) error {
 		return errUnprocessable("このスキルには" + missing + "の入力が必要です。")
 	}
 
-	now := s.now()
-	newSessionExpires := now.Add(liveTokenNewSessionTTL)
-	token, err := s.gemini.CreateLiveToken(ctx, gemini.LiveTokenInput{
-		Model:                s.cfg.LiveModel,
-		SystemInstruction:    buildSystemInstruction(skill.Name, def, view),
-		NewSessionExpireTime: newSessionExpires,
-		ExpireTime:           now.Add(liveTokenTTL),
-	})
-	if err != nil {
-		return fromGemini(err, "トークンの発行に失敗しました。時間をおいて再試行してください。")
+	// 署名鍵はセッションを作る前に確かめる(作成後に失敗して孤児セッションを残さない)。
+	if err := s.ticket.Ready(); err != nil {
+		return err
 	}
 
 	var snapshot json.RawMessage
@@ -153,11 +147,16 @@ func (s *Server) CreateSession(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	expires := s.now().Add(liveTicketTTL)
+	ticket, err := s.ticket.Sign(sess.ID, expires)
+	if err != nil {
+		return err
+	}
 	return c.JSON(http.StatusCreated, map[string]any{
 		"sessionId": sess.ID,
-		"token":     token.Token,
+		"token":     ticket,
 		"model":     sess.Model,
-		"expiresAt": newSessionExpires,
+		"expiresAt": expires,
 	})
 }
 
