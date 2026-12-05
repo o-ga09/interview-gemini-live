@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import type { UserDisplay } from "@/lib/auth/user-display";
 import { ClockIcon, HomeIcon, LayersIcon, ShieldIcon, UserIcon } from "@/components/ui/icons";
 import { AppSidebar } from "./app-sidebar";
 import type { SideNavItemProps } from "./side-nav-item";
@@ -26,7 +27,7 @@ function isCurrent(entry: NavEntry, pathname: string): boolean {
 }
 
 /** サイドメニュー + 本文の枠。練習画面(S-5)以外の全画面で使う。 */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ user, children }: { user: UserDisplay; children: ReactNode }) {
   const pathname = usePathname();
   return (
     <div className="flex min-h-screen flex-wrap bg-main-bg">
@@ -41,6 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             icon: entry.icon,
             current: isCurrent(entry, pathname),
           }))}
+          user={user}
           footnote="個人利用です。プロフィールと履歴はあなただけが閲覧できます。"
         />
       </div>
