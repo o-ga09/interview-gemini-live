@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 
 const (
 	defaultListLimit = 20
-	maxListLimit     = 100
 	maxScore         = 5.0 // 評価の満点(各基準)
 	evalMethod       = "post-session-text-model"
 
@@ -84,7 +82,7 @@ func toEvaluationResponse(e store.Evaluation) (EvaluationResponse, error) {
 
 // sessionByID はパスの id からセッションを引く。UUID でなければ存在しない扱い。
 func (s *Server) sessionByID(c *echo.Context) (store.Session, error) {
-	id := c.Param("id")
+	id := pathID(c)
 	if !isUUID(id) {
 		return store.Session{}, errNotFound(msgSessionNotFound)
 	}
@@ -95,14 +93,11 @@ func (s *Server) sessionByID(c *echo.Context) (store.Session, error) {
 	return x, nil
 }
 
-// createSession はスキルとプロフィールからシステムインストラクションを組み立て、
+// CreateSession はスキルとプロフィールからシステムインストラクションを組み立て、
 // エフェメラルトークンを発行してセッションを作る。
-func (s *Server) createSession(c *echo.Context) error {
+func (s *Server) CreateSession(c *echo.Context) error {
 	var req CreateSessionRequest
-	if err := decodeBody(c, &req); err != nil {
-		return err
-	}
-	if err := req.Validate(); err != nil {
+	if err := bindBody(c, &req); err != nil {
 		return err
 	}
 	ctx := c.Request().Context()
@@ -166,16 +161,16 @@ func (s *Server) createSession(c *echo.Context) error {
 	})
 }
 
-func (s *Server) listSessions(c *echo.Context) error {
-	limit := defaultListLimit
-	if v := c.QueryParam("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxListLimit {
-			return errBadRequest("limit は 1〜100 の整数で指定してください。")
-		}
-		limit = n
+func (s *Server) ListSessions(c *echo.Context) error {
+	var q ListSessionsQuery
+	if err := bind(c, &q); err != nil {
+		return err
 	}
-	cur, err := decodeCursor(c.QueryParam("cursor"))
+	limit := defaultListLimit
+	if q.Limit != nil {
+		limit = *q.Limit
+	}
+	cur, err := decodeCursor(q.Cursor)
 	if err != nil {
 		return err
 	}
@@ -222,7 +217,7 @@ func decodeCursor(s string) (*store.SessionCursor, error) {
 	return &store.SessionCursor{StartedAt: t, ID: id}, nil
 }
 
-func (s *Server) getSession(c *echo.Context) error {
+func (s *Server) GetSession(c *echo.Context) error {
 	sess, err := s.sessionByID(c)
 	if err != nil {
 		return err
@@ -254,7 +249,7 @@ func (s *Server) getSession(c *echo.Context) error {
 	return c.JSON(http.StatusOK, res)
 }
 
-func (s *Server) deleteSession(c *echo.Context) error {
+func (s *Server) DeleteSession(c *echo.Context) error {
 	sess, err := s.sessionByID(c)
 	if err != nil {
 		return err
@@ -265,16 +260,13 @@ func (s *Server) deleteSession(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-func (s *Server) saveTranscript(c *echo.Context) error {
+func (s *Server) SaveTranscript(c *echo.Context) error {
 	sess, err := s.sessionByID(c)
 	if err != nil {
 		return err
 	}
 	var req SaveTranscriptRequest
-	if err := decodeBody(c, &req); err != nil {
-		return err
-	}
-	if err := req.Validate(); err != nil {
+	if err := bindBody(c, &req); err != nil {
 		return err
 	}
 	if sess.Status != "active" {
@@ -294,8 +286,8 @@ func (s *Server) saveTranscript(c *echo.Context) error {
 	return c.JSON(http.StatusOK, toSessionResponse(out))
 }
 
-// createEvaluation は保存済みの文字起こしをスキルの評価基準で採点して保存する(案 B)。
-func (s *Server) createEvaluation(c *echo.Context) error {
+// CreateEvaluation は保存済みの文字起こしをスキルの評価基準で採点して保存する(案 B)。
+func (s *Server) CreateEvaluation(c *echo.Context) error {
 	sess, err := s.sessionByID(c)
 	if err != nil {
 		return err

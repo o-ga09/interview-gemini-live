@@ -11,20 +11,18 @@ import (
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
-const maxSelfPR = 4000
-
 type WorkHistoryItem struct {
-	Company      string   `json:"company"`
-	Role         string   `json:"role"`
-	From         string   `json:"from,omitempty"`
-	To           *string  `json:"to"`
+	Company      string   `json:"company" validate:"required"`
+	Role         string   `json:"role" validate:"required"`
+	From         string   `json:"from,omitempty" validate:"omitempty,yearmonth"`
+	To           *string  `json:"to" validate:"omitempty,yearmonth"`
 	Achievements []string `json:"achievements,omitempty"`
 }
 
 type EducationItem struct {
-	School      string `json:"school"`
+	School      string `json:"school" validate:"required"`
 	Field       string `json:"field,omitempty"`
-	GraduatedOn string `json:"graduatedOn,omitempty"`
+	GraduatedOn string `json:"graduatedOn,omitempty" validate:"omitempty,yearmonth"`
 }
 
 type Target struct {
@@ -35,11 +33,11 @@ type Target struct {
 
 // ProfileInput は PUT /api/profile の本文。面接練習に不要な項目(氏名・連絡先・住所)は持たない。
 type ProfileInput struct {
-	WorkHistory []WorkHistoryItem `json:"workHistory"`
+	WorkHistory []WorkHistoryItem `json:"workHistory" validate:"dive"`
 	Skills      []string          `json:"skills"`
-	Education   []EducationItem   `json:"education"`
+	Education   []EducationItem   `json:"education" validate:"dive"`
 	Target      Target            `json:"target"`
-	SelfPR      string            `json:"selfPr"`
+	SelfPR      string            `json:"selfPr" validate:"max=4000"`
 }
 
 // Normalize は省略された配列を空配列にする(レスポンスで null を出さない)。
@@ -53,32 +51,6 @@ func (p *ProfileInput) Normalize() {
 	if p.Education == nil {
 		p.Education = []EducationItem{}
 	}
-}
-
-func (p ProfileInput) Validate() error {
-	if runeLen(p.SelfPR) > maxSelfPR {
-		return errBadRequest("selfPr は 4000 文字以内で入力してください。")
-	}
-	for _, w := range p.WorkHistory {
-		if w.Company == "" || w.Role == "" {
-			return errBadRequest("職歴の company と role は必須です。")
-		}
-		if w.From != "" && !reYearMonth.MatchString(w.From) {
-			return errBadRequest("職歴の from は YYYY-MM 形式で指定してください。")
-		}
-		if w.To != nil && !reYearMonth.MatchString(*w.To) {
-			return errBadRequest("職歴の to は YYYY-MM 形式で指定してください。")
-		}
-	}
-	for _, e := range p.Education {
-		if e.School == "" {
-			return errBadRequest("学歴の school は必須です。")
-		}
-		if e.GraduatedOn != "" && !reYearMonth.MatchString(e.GraduatedOn) {
-			return errBadRequest("学歴の graduatedOn は YYYY-MM 形式で指定してください。")
-		}
-	}
-	return nil
 }
 
 type ProfileResponse struct {
@@ -124,7 +96,7 @@ func fromStoreProfile(p store.Profile) (ProfileResponse, error) {
 	return out, nil
 }
 
-func (s *Server) getProfile(c *echo.Context) error {
+func (s *Server) GetProfile(c *echo.Context) error {
 	p, err := s.store.FirstProfile(c.Request().Context())
 	if err != nil {
 		return fromStore(err, "プロフィールが未入力です。", "")
@@ -136,16 +108,13 @@ func (s *Server) getProfile(c *echo.Context) error {
 	return c.JSON(http.StatusOK, res)
 }
 
-// putProfile は未登録なら作成(201)、登録済みなら全置換(200)。
-func (s *Server) putProfile(c *echo.Context) error {
+// PutProfile は未登録なら作成(201)、登録済みなら全置換(200)。
+func (s *Server) PutProfile(c *echo.Context) error {
 	var in ProfileInput
-	if err := decodeBody(c, &in); err != nil {
+	if err := bindBody(c, &in); err != nil {
 		return err
 	}
 	in.Normalize()
-	if err := in.Validate(); err != nil {
-		return err
-	}
 	ctx := c.Request().Context()
 
 	cur, err := s.store.FirstProfile(ctx)
@@ -178,7 +147,7 @@ func (s *Server) putProfile(c *echo.Context) error {
 	return c.JSON(status, res)
 }
 
-func (s *Server) deleteProfile(c *echo.Context) error {
+func (s *Server) DeleteProfile(c *echo.Context) error {
 	ctx := c.Request().Context()
 	p, err := s.store.FirstProfile(ctx)
 	if err != nil {

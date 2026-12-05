@@ -7,7 +7,7 @@
 - 実装言語に依存させず、失敗時に別ランタイムへ退避できるよう HTTP 仕様で固定する(NF-10、[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))
 - 公開ドキュメント(Redoc): GitHub Pages(`main` へのマージで自動デプロイ。[下記](#ドキュメントの公開))
 
-> ステータス: **全エンドポイント実装済み**(`internal/api`。Echo v5 をルーティングとレスポンス出力にだけ使い、`app/api/**/route.go` はそれを呼ぶだけの薄い入口)。フロントエンドは引き続き [MSW モック](#モック)でも開発できる。
+> ステータス: **全エンドポイント実装済み**(`internal/api`。ルーティングは Next.js(`app/api/**/route.go`)が担い、各 route.go が `api.Serve(w, r, (*api.Server).CreateSession)` のようにハンドラを直接渡す。Echo v5 はリクエストの Bind・Validate(go-playground/validator)とレスポンス出力にだけ使う)。フロントエンドは引き続き [MSW モック](#モック)でも開発できる。
 >
 > 実装時の補足(仕様に書かれていない点の判断):
 >

@@ -22,11 +22,11 @@ const (
 	defaultEvalModel = "gemini-4-neon"
 )
 
-// Serve は環境変数から組み立てた API で 1 リクエストを処理する。
+// Serve は環境変数から組み立てた Server で、ハンドラ h(例: (*api.Server).CreateSession)に 1 リクエストを処理させる。
 // app/api/**/route.go の各メソッド関数から呼ぶ。Go Route Handler は全ルートが 1 プロセスで動くため、
-// DB 接続プールとルーターはプロセスで 1 つを共有し、最初のリクエストで遅延して作る(失敗時は次回に再試行)。
-func Serve(w http.ResponseWriter, r *http.Request) {
-	h, err := defaultHandler(r.Context())
+// DB 接続プールを持つ Server はプロセスで 1 つを共有し、最初のリクエストで遅延して作る(失敗時は次回に再試行)。
+func Serve(w http.ResponseWriter, r *http.Request, h Handler) {
+	s, err := defaultServer(r.Context())
 	if err != nil {
 		slog.Error("api init failed", "err", err)
 		w.Header().Set("Content-Type", "application/json")
@@ -34,19 +34,19 @@ func Serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"code":"internal_error","message":"サーバーでエラーが発生しました。"}`))
 		return
 	}
-	h.ServeHTTP(w, r)
+	s.Serve(w, r, h)
 }
 
 var (
 	defaultMu sync.Mutex
-	defaultH  http.Handler
+	defaultS  *Server
 )
 
-func defaultHandler(ctx context.Context) (http.Handler, error) {
+func defaultServer(ctx context.Context) (*Server, error) {
 	defaultMu.Lock()
 	defer defaultMu.Unlock()
-	if defaultH != nil {
-		return defaultH, nil
+	if defaultS != nil {
+		return defaultS, nil
 	}
 	dbCfg, err := db.ConfigFromEnv()
 	if err != nil {
@@ -58,8 +58,8 @@ func defaultHandler(ctx context.Context) (http.Handler, error) {
 	}
 	cfg := Config{LiveModel: envOr(envLiveModel, defaultLiveModel), EvalModel: envOr(envEvalModel, defaultEvalModel)}
 	client := gemini.NewREST(os.Getenv(envGeminiAPIKey), "", nil)
-	defaultH = New(store.New(g), client, cfg, slog.Default())
-	return defaultH, nil
+	defaultS = NewServer(store.New(g), client, cfg, slog.Default())
+	return defaultS, nil
 }
 
 func envOr(key, def string) string {

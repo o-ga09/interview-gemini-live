@@ -6,10 +6,11 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// deleteAllData は全データを削除する(S-8)。取り消せないため confirm=delete-all を必須とする。
-func (s *Server) deleteAllData(c *echo.Context) error {
-	if c.QueryParam("confirm") != "delete-all" {
-		return errBadRequest("confirm=delete-all を指定してください。")
+// DeleteAllData は全データを削除する(S-8)。取り消せないため confirm=delete-all を必須とする。
+func (s *Server) DeleteAllData(c *echo.Context) error {
+	var q DeleteAllDataQuery
+	if err := bind(c, &q); err != nil {
+		return err
 	}
 	if err := s.store.DeleteAll(c.Request().Context()); err != nil {
 		return err

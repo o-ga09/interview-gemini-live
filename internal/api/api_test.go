@@ -62,9 +62,35 @@ func setup(t *testing.T) *env {
 			return res, nil
 		},
 	}
-	h := api.New(st, gm, api.Config{LiveModel: "live-model", EvalModel: "eval-model", Now: func() time.Time { return fixedNow }},
+	srv := api.NewServer(st, gm, api.Config{LiveModel: "live-model", EvalModel: "eval-model", Now: func() time.Time { return fixedNow }},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return &env{h: h, st: st, gemini: gm, standard: std}
+	return &env{h: nextRoutes(srv), st: st, gemini: gm, standard: std}
+}
+
+// nextRoutes は Next.js のファイルベースルーティング(app/api/**/route.go)を ServeMux で再現する。
+// 各ルートはハンドラ(s.Xxx)を srv.Serve に直接渡すだけで、パスパラメータは r.PathValue で渡る。
+func nextRoutes(srv *api.Server) http.Handler {
+	mux := http.NewServeMux()
+	for pattern, h := range map[string]api.Handler{
+		"POST /api/sessions":                 (*api.Server).CreateSession,
+		"GET /api/sessions":                  (*api.Server).ListSessions,
+		"GET /api/sessions/{id}":             (*api.Server).GetSession,
+		"DELETE /api/sessions/{id}":          (*api.Server).DeleteSession,
+		"POST /api/sessions/{id}/transcript": (*api.Server).SaveTranscript,
+		"POST /api/sessions/{id}/evaluation": (*api.Server).CreateEvaluation,
+		"GET /api/profile":                   (*api.Server).GetProfile,
+		"PUT /api/profile":                   (*api.Server).PutProfile,
+		"DELETE /api/profile":                (*api.Server).DeleteProfile,
+		"GET /api/skills":                    (*api.Server).ListSkills,
+		"POST /api/skills":                   (*api.Server).CreateSkill,
+		"GET /api/skills/{id}":               (*api.Server).GetSkill,
+		"PUT /api/skills/{id}":               (*api.Server).UpdateSkill,
+		"DELETE /api/skills/{id}":            (*api.Server).DeleteSkill,
+		"DELETE /api/data":                   (*api.Server).DeleteAllData,
+	} {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { srv.Serve(w, r, h) })
+	}
+	return mux
 }
 
 func (e *env) do(t *testing.T, method, path string, body any) (int, map[string]any) {
@@ -82,6 +108,9 @@ func (e *env) do(t *testing.T, method, path string, body any) (int, map[string]a
 		r = strings.NewReader(string(raw))
 	}
 	req := httptest.NewRequest(method, path, r)
+	if r != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	var out map[string]any
@@ -499,12 +528,36 @@ func TestDeleteAllData(t *testing.T) {
 	}
 }
 
-func TestUnknownRoutes(t *testing.T) {
+func TestBind_Errors(t *testing.T) {
 	e := setup(t)
-	s, b := e.do(t, "GET", "/api/nothing", nil)
-	wantError(t, s, b, 404, "not_found")
-	s, b = e.do(t, "PATCH", "/api/profile", nil)
-	if s != 405 || b["code"] == nil {
-		t.Errorf("PATCH: %d %v", s, b)
-	}
+
+	t.Run("本文が空は400", func(t *testing.T) {
+		s, b := e.do(t, "PUT", "/api/profile", nil)
+		wantError(t, s, b, 400, "invalid_request")
+	})
+	t.Run("Content-Type が JSON でないと400", func(t *testing.T) {
+		req := httptest.NewRequest("PUT", "/api/profile", strings.NewReader(`{"selfPr":"x"}`))
+		req.Header.Set("Content-Type", "text/plain")
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Errorf("status %d %s", rec.Code, rec.Body)
+		}
+	})
+	t.Run("本文が大きすぎると400", func(t *testing.T) {
+		big := `{"selfPr":"` + strings.Repeat("a", 5<<20) + `"}`
+		s, b := e.do(t, "PUT", "/api/profile", big)
+		wantError(t, s, b, 400, "invalid_request")
+	})
+	t.Run("末尾に余分な JSON があると400", func(t *testing.T) {
+		s, b := e.do(t, "PUT", "/api/profile", `{"selfPr":"x"}{"selfPr":"y"}`)
+		wantError(t, s, b, 400, "invalid_request")
+	})
+	t.Run("検証メッセージは入力値を含まない", func(t *testing.T) {
+		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "BAD SLUG 秘密", "name": "x", "body": "y"})
+		wantError(t, s, b, 400, "invalid_request")
+		if strings.Contains(b["message"].(string), "秘密") {
+			t.Errorf("input echoed: %v", b)
+		}
+	})
 }

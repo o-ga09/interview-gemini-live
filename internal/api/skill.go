@@ -31,11 +31,12 @@ func toSkillResponse(k store.Skill) SkillResponse {
 
 const msgSkillNotFound = "指定されたスキルが見つかりません。"
 
-func (s *Server) listSkills(c *echo.Context) error {
-	kind := c.QueryParam("kind")
-	if kind != "" && kind != kindStandard && kind != kindCustom {
-		return errBadRequest("kind は standard か custom を指定してください。")
+func (s *Server) ListSkills(c *echo.Context) error {
+	var q ListSkillsQuery
+	if err := bind(c, &q); err != nil {
+		return err
 	}
+	kind := q.Kind
 	skills, err := s.store.ListLatestSkills(c.Request().Context())
 	if err != nil {
 		return err
@@ -49,12 +50,9 @@ func (s *Server) listSkills(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"items": items})
 }
 
-func (s *Server) createSkill(c *echo.Context) error {
+func (s *Server) CreateSkill(c *echo.Context) error {
 	var in CreateSkillRequest
-	if err := decodeBody(c, &in); err != nil {
-		return err
-	}
-	if err := in.Validate(); err != nil {
+	if err := bindBody(c, &in); err != nil {
 		return err
 	}
 	ctx := c.Request().Context()
@@ -73,7 +71,7 @@ func (s *Server) createSkill(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, toSkillResponse(k))
 }
 
-func (s *Server) getSkill(c *echo.Context) error {
+func (s *Server) GetSkill(c *echo.Context) error {
 	k, err := s.skillByID(c)
 	if err != nil {
 		return err
@@ -81,7 +79,7 @@ func (s *Server) getSkill(c *echo.Context) error {
 	return c.JSON(http.StatusOK, toSkillResponse(k))
 }
 
-func (s *Server) updateSkill(c *echo.Context) error {
+func (s *Server) UpdateSkill(c *echo.Context) error {
 	k, err := s.skillByID(c)
 	if err != nil {
 		return err
@@ -90,10 +88,7 @@ func (s *Server) updateSkill(c *echo.Context) error {
 		return errForbidden("標準スキルは変更できません。")
 	}
 	var in UpdateSkillRequest
-	if err := decodeBody(c, &in); err != nil {
-		return err
-	}
-	if err := in.Validate(); err != nil {
+	if err := bindBody(c, &in); err != nil {
 		return err
 	}
 	next, err := s.store.CreateSkillVersion(c.Request().Context(), k.Slug, k.Kind, in.Name, in.Body)
@@ -103,8 +98,8 @@ func (s *Server) updateSkill(c *echo.Context) error {
 	return c.JSON(http.StatusOK, toSkillResponse(next))
 }
 
-// deleteSkill は自作スキルを slug ごと(全バージョン)削除する。セッションから参照されていれば 409。
-func (s *Server) deleteSkill(c *echo.Context) error {
+// DeleteSkill は自作スキルを slug ごと(全バージョン)削除する。セッションから参照されていれば 409。
+func (s *Server) DeleteSkill(c *echo.Context) error {
 	k, err := s.skillByID(c)
 	if err != nil {
 		return err
@@ -120,7 +115,7 @@ func (s *Server) deleteSkill(c *echo.Context) error {
 
 // skillByID はパスの id からスキルを引く。UUID でなければ存在しない扱い。
 func (s *Server) skillByID(c *echo.Context) (store.Skill, error) {
-	id := c.Param("id")
+	id := pathID(c)
 	if !isUUID(id) {
 		return store.Skill{}, errNotFound(msgSkillNotFound)
 	}
