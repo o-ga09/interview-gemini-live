@@ -49,7 +49,7 @@
 ## 4. 実装メモ(Tailwind)
 
 - トークンは CSS カスタムプロパティ(`--color-*`)として定義し、Tailwind v4 の `@theme` から参照する想定(流用元と同様)。
-- テーマ切替方式は `prefers-color-scheme` + `data-theme` による上書きで実装済み(§6。オーナー確認待ち)。
+- テーマ切替方式は `prefers-color-scheme` + `data-theme` による上書きで実装済み
 - assistant-ui のコンポーネントはこのトークンでスタイルを上書きする(Tailwind 前提)。
 
 ## 5. 未解決事項(決定待ち)
