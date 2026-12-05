@@ -6,7 +6,7 @@ consulted:
 informed:
 ---
 
-# アクセス制御は Google ログイン(許可メールアドレス 1 件)とする
+# アクセス制御は Auth.js の Google ログイン(許可メールアドレス 1 件)とする
 
 ## Context and Problem Statement
 
@@ -14,34 +14,39 @@ informed:
 
 ## Considered Options
 
-* A. Google ログイン(OIDC)+ 許可メールアドレス 1 件(環境変数)
-* B. Vercel のデプロイ保護
-* C. 共有シークレット(固定パスワード)
+* A. Auth.js(next-auth v5)の Google ログイン + 許可メールアドレス 1 件(環境変数)
+* B. OIDC の自前実装(`jose` のみ使用)
+* C. Vercel のデプロイ保護
+* D. 共有シークレット(固定パスワード)
 
 ## Decision Outcome
 
-Chosen option: "A", because 本人の Google アカウントでのみ入れ、パスワード管理が不要で、Preview/Production のどちらでも同じ仕組みで動くため。ユーザーテーブルは作らない(ADR-0009 を維持)。
+Chosen option: "A", because 本人の Google アカウントでのみ入れ、パスワード管理が不要で、OAuth/OIDC の検証(state・PKCE・nonce・ID トークン)とセッション管理を実績あるライブラリに任せられるため。ユーザーテーブルは作らない(ADR-0009 を維持)。B は一度実装したが、セキュリティ上重要な部分を自前で保守するより、ライブラリに寄せる方針に変更した。
 
-* 認可コード + PKCE + state + nonce。ID トークンは Google の JWKS で署名・issuer・audience・nonce を検証する。
-* `email_verified` が true で、メールが `ALLOWED_EMAIL` と一致する場合のみセッションを発行する。
-* セッションは `SESSION_SECRET` で署名した JWT(HS256)を httpOnly / SameSite=Lax の Cookie に入れる(有効期間 7 日)。DB には保存しない。
-* `proxy.ts` が `/login`・`/auth/google*`・`/api/health` 以外を保護する。未ログインのページは `/login` へ、`/api/*` は 401。
-* 実装は `jose` のみを追加し、認証ライブラリ(Auth.js 等)は使わない(単一ユーザー・Google のみで、必要な範囲が小さいため)。
+* `auth.ts` で Google プロバイダ + JWT セッション(7 日、DB なし)を設定する。
+* `signIn` コールバックで `email_verified` が true かつメールが `ALLOWED_EMAIL` と一致する場合のみ許可する。それ以外は `/login?error=AccessDenied`。
+* `proxy.ts` が `/login`・`/api/auth/*`・`/api/health` 以外を保護する。未ログインのページは `/login` へ、`/api/*` は 401。
+* ログインは `/login` の Server Action(`signIn("google")`)から開始する。
+
+### 注意
+
+* `next-auth@5` は **beta**(`5.0.0-beta.32` に固定)。Next.js 16 は peerDependencies で許容されている。破壊的変更があり得るためバージョンは固定し、更新は手動で行う。
 
 ### 環境変数
 
 | 名前 | 内容 |
 |---|---|
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud の OAuth クライアント(Web) |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google Cloud の OAuth クライアント(Web) |
+| `AUTH_SECRET` | セッション署名用(例: `openssl rand -base64 32`) |
 | `ALLOWED_EMAIL` | ログインを許可する唯一のメールアドレス |
-| `SESSION_SECRET` | セッション署名用(32 文字以上。例: `openssl rand -base64 48`) |
 
-Google Cloud 側で、承認済みリダイレクト URI に `<オリジン>/auth/google/callback` を登録する(ローカルは `http://localhost:3000/auth/google/callback`)。Vercel の Preview はオリジンが変わるため、使う場合は URI を追加する。
+Google Cloud 側で、承認済みリダイレクト URI に `<オリジン>/api/auth/callback/google` を登録する(ローカルは `http://localhost:3000/api/auth/callback/google`)。Vercel 以外で動かす場合は `AUTH_TRUST_HOST=true` が必要。
 
 ### Consequences
 
-* Good, because 本人以外はトークン発行 API に到達できない
-* Bad, because セッションの即時失効はできない(`SESSION_SECRET` のローテーションで全失効)
+* Good, because OAuth/OIDC の検証とセッション処理を自前で保守しなくてよい
+* Bad, because beta 版への依存
+* Bad, because セッションの即時失効はできない(`AUTH_SECRET` のローテーションで全失効)
 * Bad, because Preview デプロイごとにリダイレクト URI の登録が必要
 
 ## More Information

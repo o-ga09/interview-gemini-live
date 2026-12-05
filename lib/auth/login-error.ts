@@ -1,11 +1,8 @@
-const MESSAGES = {
-  denied: "Google でのログインがキャンセルされました。",
-  forbidden: "このアカウントは利用を許可されていません。",
-  failed: "ログインに失敗しました。もう一度お試しください。",
-} as const;
+const FORBIDDEN = "このアカウントは利用を許可されていません。";
+const FAILED = "ログインに失敗しました。もう一度お試しください。";
 
-/** `/login?error=` の値を表示文言に変換する。未知の値は汎用の失敗文言にする。 */
+/** `/login?error=` の値(Auth.js のエラーコード)を表示文言に変換する。 */
 export function loginErrorMessage(code: string | undefined): string | null {
   if (!code) return null;
-  return code in MESSAGES ? MESSAGES[code as keyof typeof MESSAGES] : MESSAGES.failed;
+  return code === "AccessDenied" ? FORBIDDEN : FAILED;
 }

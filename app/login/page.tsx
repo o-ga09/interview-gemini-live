@@ -1,3 +1,4 @@
+import { signIn } from "@/auth";
 import { LoginCard } from "@/components/features/auth/login-card";
 import { loginErrorMessage } from "@/lib/auth/login-error";
 
@@ -7,5 +8,11 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const { error } = await searchParams;
-  return <LoginCard errorMessage={loginErrorMessage(error)} />;
+
+  async function loginWithGoogle() {
+    "use server";
+    await signIn("google", { redirectTo: "/" });
+  }
+
+  return <LoginCard errorMessage={loginErrorMessage(error)} action={loginWithGoogle} />;
 }

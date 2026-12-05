@@ -1,23 +1,17 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import { auth } from "@/auth";
 import { isPublicPath } from "@/lib/auth/access";
-import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
 
-/** ログイン済み(署名と期限が有効)でなければ、ページは /login へ、API は 401 を返す。 */
-export async function proxy(request: NextRequest) {
+/** 未ログインなら、ページは /login へ、API は 401 を返す。 */
+export const proxy = auth((request) => {
   const { pathname } = request.nextUrl;
-  if (isPublicPath(pathname)) return NextResponse.next();
-
-  const session = await verifySession(
-    request.cookies.get(SESSION_COOKIE)?.value,
-    process.env.SESSION_SECRET,
-  );
-  if (session) return NextResponse.next();
+  if (isPublicPath(pathname) || request.auth) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   return NextResponse.redirect(new URL("/login", request.url));
-}
+});
 
 export const config = {
   // 静的ファイルは対象外

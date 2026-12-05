@@ -33,7 +33,7 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 
 ### ログイン(Google)
 
-本人だけが使えるよう、Google ログイン + 許可メールアドレス 1 件で保護している([ADR-0013](docs/adr/0013-google-login-single-owner.md))。`.env.local` に `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `ALLOWED_EMAIL` / `SESSION_SECRET`(32 文字以上)を設定し、Google Cloud の OAuth クライアントの承認済みリダイレクト URI に `http://localhost:3000/auth/google/callback` を登録する。
+本人だけが使えるよう、Auth.js(next-auth v5 beta)の Google ログイン + 許可メールアドレス 1 件で保護している([ADR-0013](docs/adr/0013-google-login-single-owner.md))。`.env.local` に `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` / `AUTH_SECRET`(`openssl rand -base64 32`)/ `ALLOWED_EMAIL` を設定し、Google Cloud の OAuth クライアントの承認済みリダイレクト URI に `http://localhost:3000/api/auth/callback/google` を登録する。
 
 | コマンド | 内容 |
 |---|---|
