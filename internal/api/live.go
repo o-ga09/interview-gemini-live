@@ -9,6 +9,7 @@ import (
 
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
 	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
+	"github.com/o-ga09/interview-gemini-live/internal/skill"
 )
 
 // headerProxyToken は Live プロキシ(TypeScript の Route Handler)だけが知る共有トークンのヘッダー。
@@ -64,7 +65,7 @@ func (s *Server) LiveSetup(c *echo.Context) error {
 	if sess.Status != "active" {
 		return errConflict(msgSessionEnded)
 	}
-	skill, err := s.store.GetSkill(ctx, sess.SkillID)
+	sk, err := s.store.GetSkill(ctx, sess.SkillID)
 	if err != nil {
 		return fromStore(err, msgSkillNotFound, "")
 	}
@@ -79,7 +80,7 @@ func (s *Server) LiveSetup(c *echo.Context) error {
 
 	conn, err := s.gemini.PrepareLive(ctx, gemini.LiveInput{
 		Model:             sess.Model,
-		SystemInstruction: buildSystemInstruction(skill.Name, parseSkillDefinition(skill.Body), view),
+		SystemInstruction: buildSystemInstruction(sk.Name, skill.ParseLenient(sk.Body), view),
 	})
 	if err != nil {
 		return fromGemini(err, "Live API への接続準備に失敗しました。時間をおいて再試行してください。")
