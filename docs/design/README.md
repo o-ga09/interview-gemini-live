@@ -49,7 +49,7 @@
 ## 4. 実装メモ(Tailwind)
 
 - トークンは CSS カスタムプロパティ(`--color-*`)として定義し、Tailwind v4 の `@theme` から参照する想定(流用元と同様)。
-- テーマ切替方式(`prefers-color-scheme` / `data-theme`)は要確認。
+- テーマ切替方式は `prefers-color-scheme` + `data-theme` による上書きで実装済み(§6。オーナー確認待ち)。
 - assistant-ui のコンポーネントはこのトークンでスタイルを上書きする(Tailwind 前提)。
 
 ## 5. 未解決事項(決定待ち)
@@ -64,7 +64,7 @@
 ## 6. 実装(Issue #5)
 
 - トークン: `app/tokens.css`(値は `--c-*` に集約し、Tailwind の `--color-*` が参照。差し替えは `--c-*` と `lib/color-tokens.ts` の更新のみ)。
-- テーマ切替: OS 設定(`prefers-color-scheme`)に従い、`<html data-theme="light|dark">` で上書き可能(§4 の「要確認」への暫定対応。オーナー確認後に確定)。
+- テーマ切替: OS 設定(`prefers-color-scheme`)に従い、`<html data-theme="light|dark">` で上書き可能(実装済み。オーナー確認後に確定)。
 - コンポーネント: `components/ui/`(Button / Card / Input / Badge / Switch / Textarea / Select / Checkbox / Alert / Progress / Table / icons)。
 - 画面設計(§7)から起こした部品(画面は含まない。画面側は部品を組み合わせるだけにする):
   - `components/common/`: Stack・Cluster・Grid(レイアウト)/ PageHeader / SectionCard / FormField / DescriptionList / ConfirmDialog / AppSidebar・SideNavItem
@@ -101,7 +101,7 @@
 ### 実装メモ(S-1〜S-8)
 
 - ルート: `/`(S-1)、`/profile`、`/skills`、`/skills/new`・`/skills/[id]/edit`(S-4)、`/practice/[skillId]`(S-5。サイドバー無しの暗い画面)、`/history`、`/history/[id]`(S-6)、`/settings`。
-- スキルの質問観点・評価基準・進行時間などは、API の `Skill.body` に JSON で保存する(**暫定**。仕様の Q6 が決まるまで。`lib/skill-definition.ts`)。
+- スキルの質問観点・評価基準・進行時間などは、API の `Skill.body` に JSON で保存する(形式は [ADR-0014](../adr/0014-skill-definition-format.md)(proposed)で実装済み。`lib/skill-definition.ts`)。
 - API の状態は TanStack Query で管理(`components/providers/query-provider.tsx`)。取得は `hooks/use-*.ts` の `useQuery`、キーは `hooks/query-keys.ts`。保存・削除は `useMutation` で行い、成功時にキャッシュを更新・無効化する(30 秒は新鮮とみなし、画面を往復しても取り直さない)。
 - 設定(S-8)の保存は `localStorage`(サーバーには持たない)。
 - 履歴の総合点は各セッションの詳細を取りに行って求めている(N+1)。一覧 API が評価の要約を返すようになったら置き換える。

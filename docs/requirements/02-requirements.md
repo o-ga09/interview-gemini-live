@@ -40,7 +40,7 @@
 | NF-10 | 実験的機能への備え | Go Route Handlers が experimental である点を踏まえ、API 境界を HTTP 仕様で固定し、失敗時に別ランタイムへ退避できる設計にする([ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md)) | Must |
 | NF-11 | i18n | UI・面接ともに**日本語のみ**(決定)。多言語対応はしない | Must |
 | NF-12 | 運用 | Vercel(デプロイ)・Neon(Postgres、永続化)・Cloudflare R2(オブジェクト)で運用する([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。個人利用のため高可用性・スケール要件は置かず、関数の起動遅延(コールドスタート)と最大実行時間の許容は要確認 | Must |
-| NF-13 | アクセス制御 | アカウント機能は持たない。公開 URL の濫用(トークン発行による課金)を防ぐ最小限のアクセス制御(方式は未決定) | Must |
+| NF-13 | アクセス制御 | アカウント機能は持たない。公開 URL の濫用(トークン発行による課金)を防ぐ最小限のアクセス制御(方式: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md)) | Must |
 
 ## 3. 制約
 
@@ -60,6 +60,6 @@
 - Q2.(終了後に別のテキストモデルで実装済み・ADR-0016 は proposed)F-9 の評価は Live API の同一セッション内か、終了後に別のテキストモデル(`gemini-4-neon` 案)か(仕様 §3・ADR-0008)。
 - Q3. F-12 録音保存の要否。保存しない場合は「文字起こしのみ」で十分か。
 - Q4.(下地は実装済み: [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)。環境変数で設定でき、既定は未設定)NF-8 の 1 セッション最大時間と月間コスト上限・アラートの値。**値は未決定**。
-- Q5. NF-12 の関数起動遅延(コールドスタート)の許容と、Vercel Functions の最大実行時間内に収まるか。Go Route Handlers の Vercel 動作は未確認。
-- Q6. NF-13 のアクセス制御方式。
+- Q5. NF-12 の関数起動遅延(コールドスタート)の許容と、Vercel Functions の最大実行時間内に収まるか。Go Route Handlers の Vercel 本番での動作は未確認(ビルドは `scripts/vercel-build.sh` で Go を取得して通す設計)。
+- Q6.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md)、proposed)NF-13 のアクセス制御方式。
 - Q7. 優先度(Must/Should/Could)はこの案でよいか。

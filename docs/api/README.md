@@ -27,7 +27,7 @@
 | 形式 | リクエスト・レスポンスとも `application/json`(204 は本文なし) |
 | ID | UUID |
 | 日時 | RFC 3339(UTC)。年月のみの項目(職歴の期間など)は `YYYY-MM` |
-| 認証 | **未決定**(仕様 §9 Q1 / NF-13)。決まり次第 `securitySchemes` を追加する |
+| 認証 | Auth.js の Google ログイン(セッションクッキー。[ADR-0013](../adr/0013-google-login-single-owner.md))。`proxy.ts` が保護し、未ログインの `/api/*` は 401。OpenAPI の `securitySchemes` には未記載 |
 | ユーザー | 持たない(個人利用。[ADR-0009](../adr/0009-personal-use-scope.md)) |
 | ログ | プロフィール・文字起こし本文などの個人情報をログに出さない(NF-9) |
 
@@ -162,9 +162,9 @@ wss://<host>/api/live?ticket=<token>[&resume=<セッション再開ハンドル>
 
 | 項目 | 現状の置き方 | 参照 |
 |---|---|---|
-| 認証・アクセス制御 | 未定義。決まったら `securitySchemes` と 401 を追加 | 仕様 §9 Q1 |
+| 認証・アクセス制御 | Google ログインを実装済み(`proxy.ts`)。OpenAPI への `securitySchemes` と 401 の追記は未了 | 仕様 §9 Q1、ADR-0013 |
 | 評価生成方式 | 案 B(終了後に別呼び出し)を API 化。`method` で生成方法を記録 | 仕様 §9 Q3 |
-| スキル本文の形式 | 文字列として扱う | 仕様 §6.3 |
+| スキル本文の形式 | JSON(サーバー側で検証し、違反は 400)。ADR-0014 は proposed | 仕様 §6.3 |
 | 録音(F-12) | API なし(採用が決まったら署名付き URL 発行 API を追加) | 仕様 §9 Q7 |
 | Live API モデル名 | レスポンスの `model` で返す | ADR-0008 |
 | プロフィールのスナップショット | `PUT /api/profile` の挙動のみ定義。セッションへのスナップショット方式は内部実装 | 仕様 §9 Q9、ADR-0012 |

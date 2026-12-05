@@ -39,7 +39,7 @@ Chosen option: "個人利用を前提とする", because オーナーが「自�
 * Good, because ユーザー管理・課金・共有に関する実装・規約対応が不要になる
 * Good, because データモデルが単純になる(User なし)
 * Bad, because 将来の複数ユーザー化には、データモデル・認証・コスト按分の見直しが必要になる
-* Bad, because 公開 URL の Vercel デプロイを無防備にするとトークン発行で他人の利用分が課金されるため、最小限のアクセス制御が別途必要(**方式は未決定**。[03-specification.md §9 Q1](../requirements/03-specification.md))
+* Bad, because 公開 URL の Vercel デプロイを無防備にするとトークン発行で他人の利用分が課金されるため、最小限のアクセス制御が別途必要(Google ログイン + 許可メールアドレス 1 件で実装した。[ADR-0013](0013-google-login-single-owner.md)、[03-specification.md §9 Q1](../requirements/03-specification.md))
 
 ### Confirmation
 

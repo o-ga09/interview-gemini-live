@@ -38,10 +38,10 @@ flowchart LR
   UI -.->|録音アップロード 採用時| R2
 ```
 
-- 音声ストリームはブラウザ ⇔ Live API の**直接接続**(client-to-server)を推奨案とする。長期 API キーは Go Route Handler のみが保持する([ADR-0005](../adr/0005-live-api-connection-and-auth.md))。
-- ブラウザ直結を採らない場合(server-to-server プロキシ)は、Go Route Handler が WebSocket を中継する必要がある。**Go Route Handlers が WebSocket / 長時間ストリーミングを扱えるかは公式ブログに記載がなく要確認**(§4.3)。
+- 音声ストリームは ブラウザ ⇔ **WebSocket プロキシ** ⇔ Vertex AI の Live API(案 B。2026-12-05 オーナー決定、[ADR-0005](../adr/0005-live-api-connection-and-auth.md) の更新)。ブラウザへは署名付きの接続チケットだけを返し、Google のトークンとシステムインストラクションはサーバー内に留める。
+- Go Route Handler は WebSocket upgrade 非対応(Next.js 16.5 同梱の `route.go` ドキュメントで確認)のため、**プロキシだけ TypeScript の Route Handler**(`app/api/live`)で実装した。ストリーミング応答は `http.Flusher` で可能(§4.3)。
 - **Vercel 上での Go Route Handlers の動作は未確認**(要確認): Next.js 16.5 のブログに Vercel での動作の記載はない。Vercel の Go ランタイム(`/api` 配下、Beta)は別の仕組みで、`route.go` と同一とは確認できていない。
-- **Vercel Functions の最大実行時間**(Hobby 300 秒 / Pro 800 秒、公式 docs の記載。要再確認)。WebSocket は受け付けるが最大実行時間で切断される。ブラウザ直結(ADR-0005 案 A)なら音声は Vercel を通らず影響は小さい。案 B(中継)は推奨しない([ADR-0010](../adr/0010-infrastructure-vercel-marketplace-db-r2.md))。
+- **Vercel Functions の最大実行時間**(Hobby 300 秒 / Pro 800 秒、公式 docs の記載。要再確認)。WebSocket は受け付けるが最大実行時間で切断される。プロキシ(案 B)を採ったため、切断を前提に再接続と `sessionResumption` で継続する(練習画面のクライアントに実装済み。実環境での確認は未実施)。
 
 ## 2. 画面
 
@@ -118,13 +118,13 @@ sequenceDiagram
 - **experimental**。`next.config.ts` の `experimental.goRoutes: true` が必要。**Turbopack** 利用プロジェクトが前提。
 - Go **1.24 以上**が必要。
 - App Router の任意の位置に `route.go` を置く(TypeScript のルートと併存可)。Turbopack がネイティブ実行ファイルへコンパイルし、そのルートパスで配信する。開発中は編集で自動再コンパイル。
-- ブログ記載の例: `package route`、`net/http` のシグネチャ `func GET(w http.ResponseWriter, r *http.Request)`。HTTP メソッド名の関数で定義するとみられるが、**POST 等の他メソッド・動的ルート・ミドルウェア連携・環境変数の渡し方・ストリーミング/WebSocket・本番ビルド/デプロイ先(Vercel 等)での扱いはブログに記載がない → 要確認**。詳細として案内されている「Native Languages in Next.js」の記事も追って確認すること。
+- ブログ記載の例: `package route`、`net/http` のシグネチャ `func GET(w http.ResponseWriter, r *http.Request)`。HTTP メソッド名の関数で定義するとみられるが、POST 等の他メソッド・動的ルート・環境変数の渡し方は実装で確認済み(`internal/api`。API は 1 つのキャッチオール `app/api/[[...path]]/route.go` にまとめ、ルート表で振り分ける。環境変数は Go から読む。[development.md](../development.md))。ストリーミングは可、WebSocket は非対応。**Vercel 本番での実行は未確認**。
 
 ### 4.2 提案 API(HTTP/JSON、Go 実装)
 
 > 詳細な API 仕様は [docs/api/README.md](../api/README.md)(OpenAPI: [openapi.yaml](../api/openapi.yaml))。
 >
-> ルートの形はブログ例(`app/api/hello/route.go` → `/api/hello`)に倣う。メソッド・パラメータの扱いは §4.1 の要確認事項が解消するまで仮置き。
+> ルートの形はブログ例(`app/api/hello/route.go` → `/api/hello`)に倣う。実装ではキャッチオール 1 本に集約している([development.md](../development.md))。
 
 | メソッド/パス | 用途 | 備考 |
 |---|---|---|
@@ -135,19 +135,19 @@ sequenceDiagram
 | `GET,PUT /api/profile` / `DELETE /api/profile` | プロフィール | |
 | `GET,POST /api/skills` / `GET,PUT,DELETE /api/skills/{id}` | スキル | 標準スキルは読み取り専用 |
 
-認証(ユーザー識別)方式は未決定(§9 Q1)。
+認証は Auth.js の Google ログイン + 許可メールアドレス 1 件(§9 Q1、[ADR-0013](../adr/0013-google-login-single-owner.md))。`proxy.ts` が `/login`・`/api/auth/*`・`/api/health` 以外を保護し、未ログインの `/api/*` は 401 を返す。
 
 ### 4.3 Live API 接続の選択肢
 
 | 案 | 概要 | 長所 | 短所 |
 |---|---|---|---|
-| A. ブラウザ直結 + エフェメラルトークン(推奨) | Go が `auth_tokens` で短命トークン発行、ブラウザが WSS 直結 | 低遅延、サーバーが音声を中継しない、公式推奨 | トークンはブラウザに露出(短命・使用回数・設定固定で緩和)。音声はサーバーを通らないため、サーバー側録音は不可 |
-| B. サーバープロキシ(WSS 中継) | ブラウザ→Go→Live API | キー・プロンプト・音声を全てサーバー管理、サーバー側ログ/録音が可能 | 遅延と帯域・実装コスト増。Go Route Handlers の WebSocket/長時間接続対応が**要確認** |
+| A. ブラウザ直結 + エフェメラルトークン(**不採用**) | Go が `auth_tokens` で短命トークン発行、ブラウザが WSS 直結 | 低遅延、サーバーが音声を中継しない、公式推奨 | トークンはブラウザに露出(短命・使用回数・設定固定で緩和)。音声はサーバーを通らないため、サーバー側録音は不可 |
+| B. サーバープロキシ(WSS 中継)(**採用**) | ブラウザ→Go→Live API | キー・プロンプト・音声を全てサーバー管理、サーバー側ログ/録音が可能 | 遅延と帯域・実装コスト増。Go Route Handler は WebSocket 非対応のため、プロキシだけ TypeScript の Route Handler で実装 |
 | C. 標準 API キーをブラウザに渡す | | 簡単 | 公式が本番では非推奨。**不採用** |
 
-詳細は [ADR-0005](../adr/0005-live-api-connection-and-auth.md)(proposed)。
+**決定(2026-12-05、オーナー)**: 案 B。認証を API キーではなく OIDC(Workload Identity Federation + Vertex AI)にしたため、エフェメラルトークン(API キーで発行する機能)は使わない。経緯は [ADR-0005](../adr/0005-live-api-connection-and-auth.md)(更新を参照)。
 
-エフェメラルトークンの公式仕様(要点): 既定で新規セッション開始は発行後 1 分以内(`newSessionExpireTime`)、メッセージ送信は 30 分(`expireTime`)。`uses: 1` で単一セッション。トークンは Live API のみ有効。接続は v1beta エンドポイントの `BidiGenerateContentConstrained?access_token=...`。
+参考(案 A を採らないため現行の実装には使わない)エフェメラルトークンの公式仕様(要点): 既定で新規セッション開始は発行後 1 分以内(`newSessionExpireTime`)、メッセージ送信は 30 分(`expireTime`)。`uses: 1` で単一セッション。トークンは Live API のみ有効。接続は v1beta エンドポイントの `BidiGenerateContentConstrained?access_token=...`。
 
 ## 5. データ
 
@@ -157,7 +157,7 @@ sequenceDiagram
 |---|---|
 | Profile | id, 職歴(会社・期間・役割・実績), スキル, 学歴, 志望先(企業・職種・求人要約), 自己 PR, 更新日時 |
 | Skill | §6 のスキル定義(id, version, 種別=標準/自作, 本文, 更新日時) |
-| Session | id, skillId+version, profileスナップショットの扱い(要確認), 開始/終了, モデル名, ステータス |
+| Session | id, skillId+version, profile スナップショット(参照 `profile_id` と併用する `profile_snapshot`), 開始/終了, モデル名, ステータス |
 | TranscriptTurn | sessionId, 話者(interviewer/candidate), テキスト, タイムスタンプ |
 | Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
 | Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
@@ -227,13 +227,13 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 
 解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Neon(Postgres、Vercel Marketplace)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
 
-- Q1. 個人利用でも公開 URL になる以上、アクセス制御は必要か。必要なら方式は(Vercel のデプロイ保護、Cloudflare Access、共有シークレット等)。**ユーザーアカウントは作らない**前提での最小構成を決める。
-- Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。暗号化・保存期間・削除手順は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ、未決定)DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
+- Q1.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md)、proposed)個人利用でも公開 URL になる以上、アクセス制御は必要か。**ユーザーアカウントは作らない**前提での最小構成。
+- Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。暗号化・保存期間は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ、未決定)DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
 - Q3.(案 B で実装済み・ADR-0016 は proposed)評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
-- Q4. Go Route Handlers で、POST・動的ルート・環境変数・ストリーミング/WebSocket・**Vercel での本番ビルド/実行**(Go のビルド可否、関数の最大実行時間、コールドスタート)は可能か(公式追記/初期実装の最初のステップで確認)。
-- Q5. 接続方式は案A(ブラウザ直結)でよいか。サーバー側録音を将来必要とするか。
+- Q4.(一部解消: POST・動的ルート・環境変数・ストリーミングは実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))Go Route Handlers の **Vercel での本番ビルド/実行**(関数の最大実行時間、コールドスタート)は可能か。**本番での確認は未実施**。
+- Q5.(解消: 案 B(サーバープロキシ)を 2026-12-05 にオーナーが決定し、実装済み。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))サーバー側録音の要否は Q7 に従う。
 - Q6.(形式は ADR-0014 で案を実装済み・proposed)スキルの記述形式、ツール呼び出し利用の可否。スキル共有(F-13)は共有機能を作らない方針に合わせて見送りでよいか。
 - Q7. 録音保存(F-12)を提供するか。提供する場合の保存期間・R2 の公開設定(非公開)・署名付き URL の運用。
 - Q8. **Live API 対応モデルの確定**(オーナー指定の `gemini-4-neon` は Live API 非対応と記載。`gemini-4-live` 等への変更でよいか)。日本語品質は初期実装で評価。
-- Q9. プロフィールをセッションに「スナップショット」するか、参照にするか。(案: 参照 + スナップショットの併用。[ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)、未決定)
+- Q9.(B3 を実装済み: プロフィールを選んでセッションを作ると `sessions.profile_snapshot` に保存し、参照 `profile_id` も持つ。[ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)、proposed)プロフィールをセッションに「スナップショット」するか、参照にするか。
 - Q10.(一部対応: 利用時間の把握・上限の設定値化・アラートの下地は実装済み。[ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)、proposed)Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか(**上限値は未決定**。通知先も未設計)。
