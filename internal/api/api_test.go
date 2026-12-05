@@ -716,3 +716,86 @@ func TestCreateSession_RecordsSkillVersion(t *testing.T) {
 		}
 	})
 }
+
+func TestEvaluation_InlineTranscript(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	finish := func(turns []any) string {
+		_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
+		id := b["sessionId"].(string)
+		if s, rb := e.do(t, "POST", "/api/sessions/"+id+"/transcript", map[string]any{"status": "completed", "endedAt": "2099-01-01T00:10:00Z", "turns": turns}); s != 200 {
+			t.Fatalf("transcript: %d %v", s, rb)
+		}
+		return id
+	}
+	turn := func(seq int, speaker, text string) map[string]any {
+		return map[string]any{"seq": seq, "speaker": speaker, "text": text, "spokenAt": "2026-12-05T10:00:05Z"}
+	}
+	lastTranscript := func() []gemini.Turn {
+		calls := e.gemini.EvaluateCalls()
+		return calls[len(calls)-1].In.Transcript
+	}
+
+	t.Run("保存していないセッションは、リクエストの turns で評価でき、turns は保存されない", func(t *testing.T) {
+		id := finish([]any{}) // 保存しない設定: 終了だけ記録
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", map[string]any{
+			"turns": []any{turn(1, "candidate", "回答です"), turn(0, "interviewer", "質問です")}, // 順不同で渡しても seq 順になる
+		})
+		if s != 201 || b["method"] != "post-session-text-model" {
+			t.Fatalf("%d %v", s, b)
+		}
+		got := lastTranscript()
+		if len(got) != 2 || got[0].Speaker != "interviewer" || got[1].Text != "回答です" {
+			t.Errorf("transcript = %+v", got)
+		}
+		_, detail := e.do(t, "GET", "/api/sessions/"+id, nil)
+		if n := len(detail["transcript"].([]any)); n != 0 {
+			t.Errorf("turns が保存されている: %d 件", n)
+		}
+		if detail["evaluation"] == nil {
+			t.Error("評価は保存される")
+		}
+	})
+	t.Run("保存済みの文字起こしがあれば、それを使う(リクエストの turns は無視)", func(t *testing.T) {
+		id := finish([]any{turn(0, "candidate", "保存済み")})
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", map[string]any{"turns": []any{turn(0, "candidate", "別の内容")}})
+		if s != 201 {
+			t.Fatalf("%d %v", s, b)
+		}
+		if got := lastTranscript(); len(got) != 1 || got[0].Text != "保存済み" {
+			t.Errorf("transcript = %+v", got)
+		}
+	})
+	t.Run("turns も保存済みも無ければ 422", func(t *testing.T) {
+		id := finish([]any{})
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", map[string]any{"turns": []any{}})
+		wantError(t, s, b, 422, "unprocessable")
+	})
+	t.Run("長すぎる文字起こしは 422(費用の上限)", func(t *testing.T) {
+		id := finish([]any{})
+		var turns []any
+		for i := range 11 {
+			turns = append(turns, turn(i, "candidate", strings.Repeat("あ", 19_000)))
+		}
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", map[string]any{"turns": turns}) // 11 × 19,000 = 209,000 文字 > 200,000
+		wantError(t, s, b, 422, "unprocessable")
+	})
+	t.Run("不正な turns は 400", func(t *testing.T) {
+		id := finish([]any{})
+		for name, body := range map[string]any{
+			"speaker":  map[string]any{"turns": []any{turn(0, "robot", "x")}},
+			"seq 重複":   map[string]any{"turns": []any{turn(0, "candidate", "a"), turn(0, "interviewer", "b")}},
+			"未知のフィールド": map[string]any{"turns": []any{}, "model": "x"},
+		} {
+			if s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", body); s != 400 {
+				t.Errorf("%s: %d %v", name, s, b)
+			}
+		}
+	})
+	t.Run("生成済みなら本文があっても 409", func(t *testing.T) {
+		id := finish([]any{turn(0, "candidate", "回答")})
+		e.do(t, "POST", "/api/sessions/"+id+"/evaluation", nil)
+		s, b := e.do(t, "POST", "/api/sessions/"+id+"/evaluation", map[string]any{"turns": []any{}})
+		wantError(t, s, b, 409, "conflict")
+	})
+}

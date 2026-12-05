@@ -1,5 +1,7 @@
 /** 練習の設定。保存先の API が無いため、このブラウザの localStorage に持つ。 */
 export type Settings = {
+  /** 文字起こしを保存する(opt-in。仕様 §7)。オフのとき、保存されるのは評価の結果と面接の記録(日時・スキル)のみ */
+  saveTranscript: boolean;
   /** 練習音声を録音して保存する(F-12。要否は仕様 §9 Q7 で未確定) */
   recordAudio: boolean;
   /** 1 回の練習の最大時間(分) */
@@ -9,6 +11,9 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  // opt-in(仕様 §7)。既定はオフ。S-8 のデザイン(Artifact)は文字起こしの保存を前提にしているため、
+  // 既定をオンにするかはオーナー確認待ち(仕様 §9)。
+  saveTranscript: false,
   recordAudio: false,
   maxMinutes: 30,
   monthlyMinutes: 300,
@@ -29,6 +34,7 @@ export function parseSettings(raw: string | null): Settings {
     const v = JSON.parse(raw) as Record<string, unknown> | null;
     if (!v || typeof v !== "object") return DEFAULT_SETTINGS;
     return {
+      saveTranscript: v.saveTranscript === true,
       recordAudio: v.recordAudio === true,
       maxMinutes: minutes(v.maxMinutes, DEFAULT_SETTINGS.maxMinutes),
       monthlyMinutes: minutes(v.monthlyMinutes, DEFAULT_SETTINGS.monthlyMinutes),

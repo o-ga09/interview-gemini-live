@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,9 +33,22 @@ type Vertex struct {
 	tokens  TokenSource
 	baseURL string
 	hc      *http.Client
+	// retryDelays は一時的な失敗(429 / 5xx / 通信失敗 / 壊れた出力)での再試行の待ち時間。評価生成だけが使う。
+	retryDelays []time.Duration
 }
 
 var _ Client = (*Vertex)(nil)
+
+var defaultRetryDelays = []time.Duration{time.Second, 3 * time.Second}
+
+// errTransient は再試行で直りうる失敗の目印(ErrUpstream と一緒にラップする)。
+var errTransient = errors.New("transient")
+
+// WithRetryDelays は評価生成の再試行の待ち時間を差し替える(空なら再試行しない)。
+func (c *Vertex) WithRetryDelays(d ...time.Duration) *Vertex {
+	c.retryDelays = d
+	return c
+}
 
 // NewVertex は Client を作る。baseURL が空なら Location に応じた公式エンドポイント、
 // hc が nil ならタイムアウト付きの既定クライアント。ProjectID や認証の不足は呼び出し時に ErrUpstream を返す。
@@ -45,7 +59,7 @@ func NewVertex(cfg VertexConfig, tokens TokenSource, baseURL string, hc *http.Cl
 	if hc == nil {
 		hc = &http.Client{Timeout: 60 * time.Second}
 	}
-	return &Vertex{cfg: cfg, tokens: tokens, baseURL: strings.TrimRight(baseURL, "/"), hc: hc}
+	return &Vertex{cfg: cfg, tokens: tokens, baseURL: strings.TrimRight(baseURL, "/"), hc: hc, retryDelays: defaultRetryDelays}
 }
 
 // VertexBaseURL は Location に対応する Vertex AI(REST)のエンドポイント。
@@ -97,7 +111,25 @@ func (c *Vertex) modelResource(model string) string {
 		c.cfg.ProjectID, locationOrGlobal(c.cfg.Location), strings.TrimPrefix(model, "models/"))
 }
 
+// Evaluate は評価を生成する。一時的な失敗(429 / 5xx / 通信失敗 / 壊れた出力)は待ち時間を置いて再試行する。
 func (c *Vertex) Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult, error) {
+	for attempt := 0; ; attempt++ {
+		res, err := c.evaluateOnce(ctx, in)
+		if err == nil {
+			return res, nil
+		}
+		if !errors.Is(err, errTransient) || attempt >= len(c.retryDelays) {
+			return EvaluateResult{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return EvaluateResult{}, err
+		case <-time.After(c.retryDelays[attempt]):
+		}
+	}
+}
+
+func (c *Vertex) evaluateOnce(ctx context.Context, in EvaluateInput) (EvaluateResult, error) {
 	body := map[string]any{
 		"systemInstruction": textContent(evaluationSystemPrompt),
 		"contents": []any{map[string]any{
@@ -106,7 +138,9 @@ func (c *Vertex) Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult
 		}},
 		"generationConfig": map[string]any{
 			"responseMimeType": "application/json",
-			"temperature":      0.2,
+			// 構造化出力(JSON Schema)で形を固定する。受け取った値は parseEvaluation でも検証する。
+			"responseJsonSchema": evaluationSchema(in),
+			"temperature":        0.2,
 		},
 	}
 	var res struct {
@@ -122,9 +156,14 @@ func (c *Vertex) Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult
 		return EvaluateResult{}, err
 	}
 	if len(res.Candidates) == 0 || len(res.Candidates[0].Content.Parts) == 0 {
-		return EvaluateResult{}, fmt.Errorf("%w: empty response", ErrUpstream)
+		return EvaluateResult{}, fmt.Errorf("%w: empty response: %w", ErrUpstream, errTransient)
 	}
-	return parseEvaluation(res.Candidates[0].Content.Parts[0].Text, in)
+	result, err := parseEvaluation(res.Candidates[0].Content.Parts[0].Text, in)
+	if err != nil {
+		// モデルの出力が壊れていた。もう一度生成すれば直りうる
+		return EvaluateResult{}, fmt.Errorf("%w: %w", err, errTransient)
+	}
+	return result, nil
 }
 
 // modelURL は publisher モデルのリソース URL(メソッド名を除く)。
@@ -163,18 +202,24 @@ func (c *Vertex) post(ctx context.Context, endpoint string, in, out any) error {
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		// url.Error は URL を含むが、トークンはヘッダーなので漏れない。原因だけを残す。
-		return fmt.Errorf("%w: request failed", ErrUpstream)
+		if ctx.Err() != nil {
+			return fmt.Errorf("%w: request canceled", ErrUpstream)
+		}
+		return fmt.Errorf("%w: request failed: %w", ErrUpstream, errTransient)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return fmt.Errorf("%w: read response", ErrUpstream)
+		return fmt.Errorf("%w: read response: %w", ErrUpstream, errTransient)
 	}
 	if resp.StatusCode/100 != 2 {
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			return fmt.Errorf("%w: status %d: %w", ErrUpstream, resp.StatusCode, errTransient)
+		}
 		return fmt.Errorf("%w: status %d", ErrUpstream, resp.StatusCode)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%w: decode response", ErrUpstream)
+		return fmt.Errorf("%w: decode response: %w", ErrUpstream, errTransient)
 	}
 	return nil
 }

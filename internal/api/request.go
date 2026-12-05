@@ -87,3 +87,8 @@ type UsageQuery struct {
 	// Month は "YYYY-MM"(JST)。省略時は今月。
 	Month string `query:"month" validate:"omitempty,datetime=2006-01"`
 }
+
+// CreateEvaluationRequest は評価生成のリクエスト。本文は任意で、保存済みの文字起こしが無いときだけ使う。
+type CreateEvaluationRequest struct {
+	Turns []TranscriptTurnInput `json:"turns" validate:"omitempty,max=5000,unique=Seq,dive"`
+}

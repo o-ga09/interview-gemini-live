@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/labstack/echo/v5"
 
@@ -19,6 +22,8 @@ const (
 	defaultListLimit = 20
 	maxScore         = 5.0 // 評価の満点(各基準)
 	evalMethod       = "post-session-text-model"
+	// 評価に渡す文字起こしの上限(文字数)。想定の最長(3 時間)の約 4 倍で、費用の暴走を防ぐ。
+	maxEvaluationChars = 200_000
 
 	// liveTokenTTL は 1 セッションが Live API を使える最長時間で、Live プロキシ接続チケットの有効期間。
 	// 約 10 分ごとの切断や GoAway での再接続にも、期限内は同じチケットを使う。
@@ -288,11 +293,51 @@ func (s *Server) SaveTranscript(c *echo.Context) error {
 	return c.JSON(http.StatusOK, toSessionResponse(out))
 }
 
+// evaluationTranscript は評価に使う文字起こしを返す。保存済みがあればそれを使い、無ければリクエストの turns を使う
+// (保存しない設定のセッション用。turns は保存せず、評価の生成にだけ使う)。
+func (s *Server) evaluationTranscript(ctx context.Context, sessionID string, req CreateEvaluationRequest) ([]gemini.Turn, error) {
+	saved, err := s.store.ListTurns(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	var out []gemini.Turn
+	chars := 0
+	add := func(speaker, text string) {
+		out = append(out, gemini.Turn{Speaker: speaker, Text: text})
+		chars += utf8.RuneCountInString(text)
+	}
+	if len(saved) > 0 {
+		for _, t := range saved {
+			add(t.Speaker, t.Text)
+		}
+	} else {
+		inline := slices.Clone(req.Turns)
+		slices.SortFunc(inline, func(a, b TranscriptTurnInput) int { return a.Seq - b.Seq })
+		for _, t := range inline {
+			add(t.Speaker, t.Text)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errUnprocessable("文字起こしが無いため評価を生成できません。")
+	}
+	if chars > maxEvaluationChars {
+		return nil, errUnprocessable("文字起こしが長すぎて評価を生成できません。")
+	}
+	return out, nil
+}
+
 // CreateEvaluation は保存済みの文字起こしをスキルの評価基準で採点して保存する(案 B)。
 func (s *Server) CreateEvaluation(c *echo.Context) error {
 	sess, err := s.sessionByID(c)
 	if err != nil {
 		return err
+	}
+	var req CreateEvaluationRequest
+	// 本文は任意(文字起こしを保存していないセッションの評価で、メモリ上の文字起こしを渡す)
+	if c.Request().ContentLength != 0 {
+		if err := bind(c, &req); err != nil {
+			return err
+		}
 	}
 	ctx := c.Request().Context()
 	if sess.Status == "active" {
@@ -303,12 +348,9 @@ func (s *Server) CreateEvaluation(c *echo.Context) error {
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	turns, err := s.store.ListTurns(ctx, sess.ID)
+	transcript, err := s.evaluationTranscript(ctx, sess.ID, req)
 	if err != nil {
 		return err
-	}
-	if len(turns) == 0 {
-		return errUnprocessable("文字起こしが無いため評価を生成できません。")
 	}
 	sk, err := s.store.GetSkill(ctx, sess.SkillID)
 	if err != nil {
@@ -323,9 +365,7 @@ func (s *Server) CreateEvaluation(c *echo.Context) error {
 	for _, k := range def.Criteria {
 		in.Criteria = append(in.Criteria, gemini.Criterion{Name: k.Name, Weight: k.Weight})
 	}
-	for _, t := range turns {
-		in.Transcript = append(in.Transcript, gemini.Turn{Speaker: t.Speaker, Text: t.Text})
-	}
+	in.Transcript = transcript
 	result, err := s.gemini.Evaluate(ctx, in)
 	if err != nil {
 		return fromGemini(err, "評価の生成に失敗しました。時間をおいて再試行してください。")
