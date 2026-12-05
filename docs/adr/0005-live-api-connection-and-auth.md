@@ -48,6 +48,13 @@ Chosen option: "A. ブラウザ直結 + エフェメラルトークン", because
 * 個人利用([ADR-0009](0009-personal-use-scope.md))でも、公開 URL のトークン発行エンドポイントは課金に直結するため、最小限のアクセス制御(Vercel のデプロイ保護、Cloudflare Access、共有シークレット等)が必要。方式は未決定。
 * トークンの再発行(再接続が 30 分を超えるケース)の設計。
 
+### 実装結果(#10)
+
+* Go(`internal/external/gemini/rest.go`)が REST で `POST /v1beta/auth_tokens` を直接呼ぶ(Go SDK は使わない)。`x-goog-api-key` はサーバーだけが持ち、応答・ログ・エラーに出さない。
+* `uses: 1`、`newSessionExpireTime` は公式既定の 1 分、`expireTime` は **スキルの想定時間 + 15 分(最低 30 分)**。公式既定の 30 分だと、それより長いスキル(最大 180 分)で途中でメッセージが拒否されるため。再発行の API(`POST /api/sessions/{id}/token` 等)は作っていない(#11 で GoAway 再接続が `newSessionExpireTime` に阻まれないかを実機で確認してから判断する)。
+* **`fieldMask` を指定する**。公式 REST の仕様では、`fieldMask` が空で `bidiGenerateContentSetup` があると setup 全体がトークンで固定され、クライアントの setup は無視される。そうすると再接続時に `sessionResumption.handle` を渡せない。そこで `model` / `generationConfig.responseModalities` / `generationConfig.speechConfig` / `systemInstruction.parts` / `inputAudioTranscription` / `outputAudioTranscription` だけを固定し、`sessionResumption` / `contextWindowCompression` はクライアントが指定する。マスクの形式は公式 JS SDK(`lockAdditionalFields: []` のとき)の生成結果に合わせた。
+* **未検証**: 実 API でのマスクの受理、再接続(`uses: 1` でも再開可・`newSessionExpireTime` の扱い)。「Confirmation」の (1)〜(4) は、API キーが無い環境のため実機では未確認で、モック(httptest)で送信内容を検証した範囲に留まる。
+
 ### Consequences
 
 * Good, because 低遅延、サーバー帯域・実装が小さい、システムインストラクションを非公開にできる

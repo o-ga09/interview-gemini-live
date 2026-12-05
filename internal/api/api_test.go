@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -691,6 +692,48 @@ func TestCreateSession_RecordsSkillVersionAndGuardedInstruction(t *testing.T) {
 		old, err := e.st.GetSkill(t.Context(), v1)
 		if err != nil || old.Version != 1 {
 			t.Errorf("v1 = %+v, %v", old, err)
+		}
+	})
+}
+
+func TestCreateSession_TokenConstraints(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	var got gemini.LiveTokenInput
+	e.gemini.CreateLiveTokenFunc = func(ctx context.Context, in gemini.LiveTokenInput) (gemini.LiveToken, error) {
+		got = in
+		return gemini.LiveToken{Token: "auth_tokens/test"}, nil
+	}
+	create := func(t *testing.T, slug, body string) {
+		t.Helper()
+		_, sk := e.do(t, "POST", "/api/skills", map[string]any{"slug": slug, "name": "x", "body": body})
+		if s, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": sk["id"]}); s != 201 {
+			t.Fatalf("%d %v", s, b)
+		}
+	}
+	withPhases := func(minutes int, voice string) string {
+		return strings.Replace(skillBody, `"tone":"丁寧"`, fmt.Sprintf(`"tone":"丁寧","voice":%q,"phases":{"intro":0,"main":%d,"questions":0,"closing":0}`, voice, minutes), 1)
+	}
+
+	t.Run("短いスキルは公式既定の 30 分、新規接続は 1 分", func(t *testing.T) {
+		create(t, "short", withPhases(10, "A"))
+		if d := got.ExpireTime.Sub(fixedNow); d != 30*time.Minute {
+			t.Errorf("ExpireTime = +%s", d)
+		}
+		if d := got.NewSessionExpireTime.Sub(fixedNow); d != time.Minute {
+			t.Errorf("NewSessionExpireTime = +%s", d)
+		}
+	})
+	t.Run("長いスキルは想定時間 + 15 分に延ばす", func(t *testing.T) {
+		create(t, "long", withPhases(60, "A"))
+		if d := got.ExpireTime.Sub(fixedNow); d != 75*time.Minute {
+			t.Errorf("ExpireTime = +%s", d)
+		}
+	})
+	t.Run("モデル・声・日本語を渡す", func(t *testing.T) {
+		create(t, "voice-b", withPhases(10, "B"))
+		if got.Model != "live-model" || got.VoiceName != "Zephyr" || got.LanguageCode != "ja-JP" {
+			t.Errorf("input = %+v", got)
 		}
 	})
 }

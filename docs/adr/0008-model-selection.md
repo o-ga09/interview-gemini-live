@@ -39,6 +39,17 @@ Chosen option: "B. 音声対話は Live API 対応モデル、`gemini-4-neon` �
 | `gemini-4-live` | Live API 用のリアルタイム音声モデル。音声入力 $3.00/1M tokens(または $0.005/分)、音声出力 $12.00/1M tokens(または $0.018/分)、テキスト入力 $0.75 / 出力 $4.50。Free tier あり(ただし製品改善に利用される)、Paid tier は利用されない |
 | Live API の比較表 | Gemini 4 Live / 3.8 Live / 3.8 Live Extended Thinking / 3.1 Flash Live Preview / 2.5 Flash Live Preview。`gemini-4-neon` は含まれない |
 
+### 実装結果(#10。2026-12-05 に公式 docs を再確認)
+
+出典: <https://ai.google.dev/gemini-api/docs/models/gemini-4-live>、<https://ai.google.dev/gemini-api/docs/models/gemini-4-neon>、<https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens>
+
+* `gemini-4-live`: モデルページに「統一されたリアルタイム音声モデル(Gemini Live API)」、出力は Text と Audio、Audio generation・Function calling 対応と記載。**Live 用の既定モデルに採用**。
+* `gemini-4-neon`: モデルページで **Live API は Not supported**、Structured outputs は supported。評価生成(テキスト・構造化出力)には使えるが、Live には使えない。
+* モデル名は**環境変数**で変更できる: `GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)と `GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`)。名前をコードに固定せず、Live 非対応モデルを `GEMINI_LIVE_MODEL` に入れた場合は Gemini API 側がトークン発行 or 接続で拒否する(未検証)。
+* トークンでモデルを固定する(`bidiGenerateContentSetup.model` + `fieldMask`)ので、ブラウザは別モデルに接続できない。
+* 声: スキルの `voice`(A/B)を prebuilt voice(A=`Charon`、B=`Zephyr`)に対応付け、`languageCode` は `ja-JP`。日本語での聞こえ方・品質は**未検証**(API キーが無い環境で実装したため)。
+* **未検証**: 実 API でのトークン発行・接続・日本語面接の品質・遅延。オーナーが手元のキーで確認する手順は [README](../../README.md#gemini-live-api-を試すエフェメラルトークン発行)。
+
 ### オーナーへの確認事項
 
 * `gemini-4-neon` を Live API に使う意図だった場合、現在の公式ドキュメントでは非対応。**音声対話用の Live 対応モデル(`gemini-4-live` など)へ変更してよいか。**

@@ -24,6 +24,10 @@ type Client interface {
 type LiveTokenInput struct {
 	Model             string
 	SystemInstruction string
+	// VoiceName は Live API の prebuilt voice 名(例: Kore)。空なら API の既定。
+	VoiceName string
+	// LanguageCode は BCP-47(例: ja-JP)。空なら指定しない。
+	LanguageCode string
 	// NewSessionExpireTime は新規接続の期限(発行後 1 分程度)。
 	NewSessionExpireTime time.Time
 	// ExpireTime はトークン自体の期限(メッセージ送信可能な時間)。

@@ -190,3 +190,16 @@ func countLinePrefix(s, prefix string) int {
 	}
 	return n
 }
+
+func TestVoiceName(t *testing.T) {
+	for id, want := range map[string]string{"A": "Charon", "B": "Zephyr", "": "", "Z": ""} {
+		if got := skill.VoiceName(id); got != want {
+			t.Errorf("VoiceName(%q) = %q, want %q", id, got, want)
+		}
+	}
+	for _, v := range skill.Voices {
+		if skill.VoiceName(v) == "" {
+			t.Errorf("voice %s に Live の声が対応していない", v)
+		}
+	}
+}

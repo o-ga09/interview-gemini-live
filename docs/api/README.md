@@ -11,10 +11,11 @@
 >
 > 実装時の補足(仕様に書かれていない点の判断):
 >
-> - 環境変数: `DATABASE_URL`(必須)、`GEMINI_API_KEY`(未設定でもプロフィール・スキル等は動く。セッション作成と評価生成は 502)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008 は proposed)。
+> - 環境変数: `DATABASE_URL`(必須)、`GEMINI_API_KEY`(未設定でもプロフィール・スキル等は動く。セッション作成と評価生成は 502)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`。公式 docs[2026-12-05 確認]で Live API 対応と記載されたモデル)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。Live は非対応でテキスト・構造化出力のみ。ADR-0008 は proposed)。
 > - 標準スキル(`hr-general` / `tech-interview` / `pressure`)は `internal/skill/standard` に同梱し、プロセスの最初のリクエストで DB に同期する(内容が変わると新バージョン)。自作スキルの作成・更新時は `body` をスキル定義([ADR-0014](../adr/0014-skill-definition-format.md))として検証し、違反は 400(メッセージは `body: ` で始まる)。
 > - 文字起こしの保存可否の設定(仕様 §7)はまだ無いため、`POST /api/sessions/{id}/transcript` は受け取った `turns` を常に保存する。保存しない運用はクライアントが `turns: []` を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
+> - エフェメラルトークン(`POST /api/sessions`): `uses: 1`。`newSessionExpireTime` は公式既定の 1 分、`expireTime` はスキルの想定時間 + 15 分(最低 30 分。公式既定 30 分を超える長いスキル用)。`fieldMask` で **model・声(`speechConfig`)・日本語・システムインストラクション・文字起こし設定をトークンに固定**し、`sessionResumption` / `contextWindowCompression` は固定しない(固定するとクライアントが再接続で `handle` を渡せないため。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))。実 API での動作は**未検証**(キーが無い環境で実装)。
 > - セッション作成時、選んだプロフィール項目を `sessions.profile_snapshot` に保存する(ADR-0012 の B3 案)。
 > - 評価は各基準 5 点満点。スキル本文(JSON の `criteria`)に評価基準が無いと 422。
 > - リクエストの未知のフィールドは 400(氏名・連絡先などを受け取らないため)。

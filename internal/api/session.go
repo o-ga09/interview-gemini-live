@@ -20,8 +20,14 @@ const (
 	maxScore         = 5.0 // 評価の満点(各基準)
 	evalMethod       = "post-session-text-model"
 
+	// 新規接続の期限は公式の既定(1 分)のまま。トークンが漏れても悪用できる時間を短くする。
 	liveTokenNewSessionTTL = time.Minute
-	liveTokenTTL           = 30 * time.Minute
+	// トークンの有効期限(メッセージ送信可能な時間)は、想定時間 + 余裕。公式の既定は 30 分で、
+	// 超えるとセッションが閉じられるため、長いスキルでは延ばす。
+	liveTokenMinTTL    = 30 * time.Minute
+	liveTokenTTLMargin = 15 * time.Minute
+
+	liveLanguageCode = "ja-JP" // 面接は日本語のみ(NF-11)
 )
 
 const (
@@ -94,6 +100,12 @@ func (s *Server) sessionByID(c *echo.Context) (store.Session, error) {
 	return x, nil
 }
 
+// liveTokenTTL はスキルの想定時間に余裕を足したトークンの有効期間(最低 30 分)。
+func liveTokenTTL(def skill.Definition) time.Duration {
+	ttl := time.Duration(def.Phases.Total()*float64(time.Minute)) + liveTokenTTLMargin
+	return max(ttl, liveTokenMinTTL)
+}
+
 // CreateSession はスキルとプロフィールからシステムインストラクションを組み立て、
 // エフェメラルトークンを発行してセッションを作る。
 func (s *Server) CreateSession(c *echo.Context) error {
@@ -138,7 +150,9 @@ func (s *Server) CreateSession(c *echo.Context) error {
 		Model:                s.cfg.LiveModel,
 		SystemInstruction:    buildSystemInstruction(sk.Name, def, view),
 		NewSessionExpireTime: newSessionExpires,
-		ExpireTime:           now.Add(liveTokenTTL),
+		ExpireTime:           now.Add(liveTokenTTL(def)),
+		VoiceName:            skill.VoiceName(def.Voice),
+		LanguageCode:         liveLanguageCode,
 	})
 	if err != nil {
 		return fromGemini(err, "トークンの発行に失敗しました。時間をおいて再試行してください。")

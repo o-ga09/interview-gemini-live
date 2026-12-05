@@ -60,6 +60,9 @@ paths:
         Gemini の `auth_tokens` でエフェメラルトークンを発行する(`uses: 1`、モデルと設定を固定)。
         ブラウザはこのトークンで Live API へ WSS 直結する(ADR-0005 案 A)。
         システムインストラクションの内容はブラウザへ返さない。
+        `uses: 1`、`newSessionExpireTime` は 1 分、`expireTime` はスキルの想定時間 + 15 分(最低 30 分)。
+        model・声・言語・システムインストラクション・文字起こし設定はトークンに固定され、
+        `sessionResumption` / `contextWindowCompression` だけクライアントが指定できる(ADR-0005)。
       requestBody:
         required: true
         content:

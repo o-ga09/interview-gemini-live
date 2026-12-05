@@ -283,3 +283,10 @@ func join(xs []string) string {
 	}
 	return b.String()
 }
+
+// liveVoiceNames は voice(A/B)と Live API の prebuilt voice 名の対応。
+// A は落ち着いた声、B は明るい声(S-4 の表示)に近い声を選んでいる。実際の聞こえ方は未検証。
+var liveVoiceNames = map[string]string{"A": "Charon", "B": "Zephyr"}
+
+// VoiceName は voice(A/B)に対応する Live API の prebuilt voice 名を返す。未知の値は空(API の既定)。
+func VoiceName(id string) string { return liveVoiceNames[id] }

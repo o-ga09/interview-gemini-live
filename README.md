@@ -19,7 +19,7 @@ Gemini Live API を使った、AI 相手の**面接練習アプリ**。自分自
 | チャット UI | assistant-ui | [ADR-0004](docs/adr/0004-assistant-ui-for-chat-ui.md) |
 | スタイル | Tailwind CSS | デザインは [docs/design](docs/design/README.md) |
 | インフラ | Vercel + Neon(Postgres、Vercel Marketplace)+ Cloudflare R2 | [ADR-0010](docs/adr/0010-infrastructure-vercel-marketplace-db-r2.md)(ADR-0007 を置き換え)。全体図は [仕様 §1](docs/requirements/03-specification.md) |
-| モデル | Live 対応モデル(要確認)+ gemini-4-neon(評価生成案) | `gemini-4-neon` は Live API 非対応と公式に記載。[ADR-0008](docs/adr/0008-model-selection.md)(proposed) |
+| モデル | 音声対話: `gemini-4-live`(環境変数 `GEMINI_LIVE_MODEL`)、評価生成: `gemini-4-neon`(`GEMINI_EVAL_MODEL`) | `gemini-4-neon` は Live API 非対応(公式)のため評価生成にだけ使う。2026-12-05 に公式 docs で再確認。[ADR-0008](docs/adr/0008-model-selection.md)(proposed) |
 
 ## 開発手順
 
@@ -66,6 +66,20 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 3. マイグレーションは、Vercel のビルド時(Production / Preview 共通)に `scripts/vercel-build.sh` が自動で適用する(Vercel の環境変数 `DATABASE_URL_UNPOOLED` を使用)。失敗するとビルドが止まる。Preview は Neon の Preview ブランチ(`preview/<git ブランチ名>`、`main` から作成)に分離され、Production は `main` ブランチを使う(Vercel の Neon 連携の「Create database branch for deployment」)。ローカルから適用する場合は `pnpm db:migrate`。
 
 Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
+
+## Gemini Live API を試す(エフェメラルトークン発行)
+
+長期 API キーはサーバー(Go Route Handler)だけが持ち、ブラウザには `uses: 1` の短命トークンだけを渡す([ADR-0005](docs/adr/0005-live-api-connection-and-auth.md))。手元で実接続を試す手順:
+
+1. [Google AI Studio](https://aistudio.google.com/) で API キーを作る(**Paid tier(請求先設定済み)推奨**。Free tier は入力が製品改善に使われる。仕様 §7)。
+2. `.env.local` に `GEMINI_API_KEY=...` を設定する。モデルは既定で十分(変えるときだけ `GEMINI_LIVE_MODEL` / `GEMINI_EVAL_MODEL`。Live には **Live API 対応モデル**を指定すること)。
+3. DB を用意して(上の「データベース」)`pnpm dev`、ログインしてプロフィールを入力し、`POST /api/sessions` を呼ぶ(S-3 の「この面接官で練習を始める」からも呼ばれる)。
+   ```bash
+   # ログイン済みブラウザの DevTools の Console から(Cookie が必要なため curl ではなくこちら)
+   await (await fetch("/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skillId: "<GET /api/skills で得た id>" }) })).json()
+   // => { sessionId, token: "auth_tokens/...", model: "gemini-4-live", expiresAt }
+   ```
+4. 失敗したら 502(`トークンの発行に失敗しました`)。サーバーログ(`internal error` ではなく `upstream_error` の応答)で HTTP ステータスだけ分かる(応答本文・キー・プロンプトはログに出さない)。キー未設定・モデル名の誤り・Paid tier でない、が主な原因。
 
 ## ドキュメント
 

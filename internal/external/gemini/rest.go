@@ -36,18 +36,33 @@ func NewREST(apiKey, baseURL string, hc *http.Client) *REST {
 }
 
 func (c *REST) CreateLiveToken(ctx context.Context, in LiveTokenInput) (LiveToken, error) {
+	gen := map[string]any{"responseModalities": []string{"AUDIO"}}
+	speech := map[string]any{}
+	if in.VoiceName != "" {
+		speech["voiceConfig"] = map[string]any{"prebuiltVoiceConfig": map[string]any{"voiceName": in.VoiceName}}
+	}
+	if in.LanguageCode != "" {
+		speech["languageCode"] = in.LanguageCode
+	}
+	if len(speech) > 0 {
+		gen["speechConfig"] = speech
+	}
 	body := map[string]any{
 		"uses":                 1,
 		"expireTime":           in.ExpireTime.UTC().Format(time.RFC3339),
 		"newSessionExpireTime": in.NewSessionExpireTime.UTC().Format(time.RFC3339),
-		// システムインストラクションをトークンに固定し、ブラウザには渡さない(ADR-0005 案 A)。
+		// モデル・音声・システムインストラクションをトークンに固定し、ブラウザには渡さない(ADR-0005 案 A)。
 		"bidiGenerateContentSetup": map[string]any{
 			"model":                    modelName(in.Model),
-			"generationConfig":         map[string]any{"responseModalities": []string{"AUDIO"}},
+			"generationConfig":         gen,
 			"systemInstruction":        textContent(in.SystemInstruction),
 			"inputAudioTranscription":  map[string]any{},
 			"outputAudioTranscription": map[string]any{},
 		},
+		// fieldMask を付けないと setup 全体がトークンで固定され、クライアントが再接続時に
+		// sessionResumption の handle を渡せない。固定するのは下の項目だけにし、sessionResumption と
+		// contextWindowCompression はクライアントに任せる(公式 SDK の lockAdditionalFields=[] と同じ形式)。
+		"fieldMask": liveLockedFields,
 	}
 	var res struct {
 		Name string `json:"name"`
@@ -125,6 +140,9 @@ func (c *REST) post(ctx context.Context, endpoint string, in, out any) error {
 	}
 	return nil
 }
+
+// liveLockedFields はトークンで固定する setup のフィールド(FieldMask)。
+const liveLockedFields = "model,generationConfig.responseModalities,generationConfig.speechConfig,systemInstruction.parts,inputAudioTranscription,outputAudioTranscription"
 
 func modelName(m string) string {
 	if strings.HasPrefix(m, "models/") {

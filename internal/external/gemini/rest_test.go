@@ -39,6 +39,7 @@ func TestREST_CreateLiveToken(t *testing.T) {
 	c := gemini.NewREST("secret", srv.URL, nil)
 	tok, err := c.CreateLiveToken(t.Context(), gemini.LiveTokenInput{
 		Model: "live-model", SystemInstruction: "指示", NewSessionExpireTime: now.Add(time.Minute), ExpireTime: now.Add(30 * time.Minute),
+		VoiceName: "Kore", LanguageCode: "ja-JP",
 	})
 	if err != nil || tok.Token != "auth_tokens/abc" {
 		t.Fatalf("%+v %v", tok, err)
@@ -53,6 +54,37 @@ func TestREST_CreateLiveToken(t *testing.T) {
 	if setup["model"] != "models/live-model" {
 		t.Errorf("setup = %v", setup)
 	}
+	t.Run("音声・言語・指示・文字起こしをトークンに固定する", func(t *testing.T) {
+		gen := setup["generationConfig"].(map[string]any)
+		speech := gen["speechConfig"].(map[string]any)
+		voice := speech["voiceConfig"].(map[string]any)["prebuiltVoiceConfig"].(map[string]any)
+		if voice["voiceName"] != "Kore" || speech["languageCode"] != "ja-JP" || gen["responseModalities"].([]any)[0] != "AUDIO" {
+			t.Errorf("generationConfig = %v", gen)
+		}
+		parts := setup["systemInstruction"].(map[string]any)["parts"].([]any)
+		if parts[0].(map[string]any)["text"] != "指示" {
+			t.Errorf("systemInstruction = %v", setup["systemInstruction"])
+		}
+		if _, ok := setup["inputAudioTranscription"]; !ok {
+			t.Error("inputAudioTranscription が無い")
+		}
+		if _, ok := setup["outputAudioTranscription"]; !ok {
+			t.Error("outputAudioTranscription が無い")
+		}
+	})
+	t.Run("fieldMask は再開用の項目(sessionResumption 等)を固定しない", func(t *testing.T) {
+		mask, _ := gotBody["fieldMask"].(string)
+		for _, want := range []string{"model", "generationConfig.speechConfig", "systemInstruction.parts"} {
+			if !strings.Contains(mask, want) {
+				t.Errorf("fieldMask = %q に %q が無い", mask, want)
+			}
+		}
+		for _, deny := range []string{"sessionResumption", "contextWindowCompression"} {
+			if strings.Contains(mask, deny) {
+				t.Errorf("fieldMask = %q が %q を固定している", mask, deny)
+			}
+		}
+	})
 }
 
 func TestREST_Errors(t *testing.T) {
