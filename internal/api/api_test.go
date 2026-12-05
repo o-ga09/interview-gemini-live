@@ -25,12 +25,16 @@ var fixedNow = time.Date(2099, 12, 5, 10, 0, 0, 0, time.UTC)
 
 const skillBody = `{"type":"人事担当","tone":"丁寧","topics":["志望動機"],"criteria":[{"name":"志望動機","weight":60},{"name":"話の構成","weight":40}],"requirements":[{"scope":"target","required":true}]}`
 
+// skillBodyV2 は skillBody と別内容(更新で新バージョンになることの確認用)。
+var skillBodyV2 = strings.Replace(skillBody, "丁寧", "フラット", 1)
+
 type env struct {
 	h      http.Handler
 	st     *store.Store
 	gemini *mock.ClientMock
 	// standard は seed した標準スキル。
 	standard store.Skill
+	srv      *api.Server
 }
 
 // setup は実 DB(分離スキーマ)と moq の Gemini モックで API を組み立てる。
@@ -71,7 +75,7 @@ func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
 		mod(&cfg)
 	}
 	srv := api.NewServer(st, gm, cfg, logging.New(logw, slog.LevelDebug))
-	return &env{h: nextRoutes(srv), st: st, gemini: gm, standard: std}
+	return &env{h: nextRoutes(srv), st: st, gemini: gm, standard: std, srv: srv}
 }
 
 // nextRoutes は Next.js のファイルベースルーティング(app/api/**/route.go)を ServeMux で再現する。
@@ -208,16 +212,16 @@ func TestSkills(t *testing.T) {
 	var created map[string]any
 
 	t.Run("自作スキルを作成する", func(t *testing.T) {
-		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "my-skill", "name": "自作", "body": "v1"})
+		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "my-skill", "name": "自作", "body": skillBody})
 		if s != 201 || b["version"] != float64(1) || b["kind"] != "custom" {
 			t.Fatalf("%d %v", s, b)
 		}
 		created = b
 	})
 	t.Run("slug 重複は409", func(t *testing.T) {
-		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "my-skill", "name": "x", "body": "y"})
+		s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "my-skill", "name": "x", "body": skillBody})
 		wantError(t, s, b, 409, "conflict")
-		s, b = e.do(t, "POST", "/api/skills", map[string]any{"slug": "standard-hr", "name": "x", "body": "y"})
+		s, b = e.do(t, "POST", "/api/skills", map[string]any{"slug": "standard-hr", "name": "x", "body": skillBody})
 		wantError(t, s, b, 409, "conflict")
 	})
 	t.Run("検証エラーは400", func(t *testing.T) {
@@ -232,7 +236,7 @@ func TestSkills(t *testing.T) {
 		}
 	})
 	t.Run("更新は新バージョン(別ID)を返し、一覧は最新のみ", func(t *testing.T) {
-		s, b := e.do(t, "PUT", "/api/skills/"+created["id"].(string), map[string]any{"name": "自作2", "body": "v2"})
+		s, b := e.do(t, "PUT", "/api/skills/"+created["id"].(string), map[string]any{"name": "自作2", "body": skillBodyV2})
 		if s != 200 || b["version"] != float64(2) || b["id"] == created["id"] {
 			t.Fatalf("%d %v", s, b)
 		}
@@ -508,7 +512,7 @@ func TestListSessions_Paging(t *testing.T) {
 func TestDeleteAllData(t *testing.T) {
 	e := setup(t)
 	e.do(t, "PUT", "/api/profile", profileBody)
-	e.do(t, "POST", "/api/skills", map[string]any{"slug": "mine", "name": "x", "body": "y"})
+	e.do(t, "POST", "/api/skills", map[string]any{"slug": "mine", "name": "x", "body": skillBody})
 	e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
 
 	s, b := e.do(t, "DELETE", "/api/data", nil)
@@ -566,6 +570,135 @@ func TestBind_Errors(t *testing.T) {
 		wantError(t, s, b, 400, "invalid_request")
 		if strings.Contains(b["message"].(string), "秘密") {
 			t.Errorf("input echoed: %v", b)
+		}
+	})
+}
+
+func TestSkills_BodyValidation(t *testing.T) {
+	e := setup(t)
+	bodyWith := func(old, repl string) string { return strings.Replace(skillBody, old, repl, 1) }
+	for name, body := range map[string]string{
+		"JSON でない":       "# markdown",
+		"type 不正":        bodyWith("人事担当", "宇宙人"),
+		"重みの合計が 100 でない": bodyWith(`"weight":60`, `"weight":50`),
+		"評価基準なし":         `{"type":"人事担当","tone":"丁寧"}`,
+	} {
+		t.Run("作成: "+name, func(t *testing.T) {
+			s, b := e.do(t, "POST", "/api/skills", map[string]any{"slug": "bad", "name": "x", "body": body})
+			wantError(t, s, b, 400, "invalid_request")
+			if msg, _ := b["message"].(string); !strings.HasPrefix(msg, "body: ") {
+				t.Errorf("message = %q", msg)
+			}
+		})
+	}
+	t.Run("更新も同じ検証をする", func(t *testing.T) {
+		_, created := e.do(t, "POST", "/api/skills", map[string]any{"slug": "ok", "name": "x", "body": skillBody})
+		s, b := e.do(t, "PUT", "/api/skills/"+created["id"].(string), map[string]any{"name": "x", "body": "oops"})
+		wantError(t, s, b, 400, "invalid_request")
+	})
+}
+
+func TestSyncStandardSkills(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	standard := func() map[string]store.Skill {
+		skills, err := e.st.ListLatestSkills(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]store.Skill{}
+		for _, k := range skills {
+			if k.Kind == "standard" {
+				out[k.Slug] = k
+			}
+		}
+		return out
+	}
+
+	t.Run("同梱の標準スキルが version 1 で入り、再実行しても増えない", func(t *testing.T) {
+		for range 2 {
+			if err := e.srv.SyncStandardSkills(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := standard()
+		for _, slug := range []string{"hr-general", "tech-interview", "pressure"} {
+			if got[slug].Version != 1 {
+				t.Errorf("%s: version = %d", slug, got[slug].Version)
+			}
+		}
+	})
+	t.Run("GET /api/skills に標準スキルが並び、読み取り専用", func(t *testing.T) {
+		s, b := e.do(t, "GET", "/api/skills?kind=standard", nil)
+		if s != 200 || len(b["items"].([]any)) != 4 { // setup の standard-hr + 同梱 3 種
+			t.Fatalf("%d %v", s, b)
+		}
+		id := standard()["hr-general"].ID
+		s, b = e.do(t, "PUT", "/api/skills/"+id, map[string]any{"name": "x", "body": skillBody})
+		wantError(t, s, b, 403, "forbidden")
+	})
+	t.Run("内容が変わったら新バージョンを追加し、旧バージョンは残る", func(t *testing.T) {
+		old := standard()["hr-general"]
+		added, err := e.st.EnsureStandardSkill(ctx, "hr-general", old.Name, skillBodyV2)
+		if err != nil || !added {
+			t.Fatalf("added=%v err=%v", added, err)
+		}
+		if got := standard()["hr-general"]; got.Version != 2 || got.ID == old.ID {
+			t.Errorf("latest = %+v", got)
+		}
+		if _, err := e.st.GetSkill(ctx, old.ID); err != nil {
+			t.Errorf("旧バージョンが消えている: %v", err)
+		}
+		// 同期し直すと同梱の内容へ戻る(新バージョン 3)。
+		if err := e.srv.SyncStandardSkills(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := standard()["hr-general"]; got.Version != 3 {
+			t.Errorf("version = %d", got.Version)
+		}
+	})
+	t.Run("同じ slug の自作スキルは上書きしない", func(t *testing.T) {
+		if _, err := e.st.CreateSkillVersion(ctx, "pressure-x", "custom", "自作", skillBody); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.EnsureStandardSkill(ctx, "pressure-x", "標準", skillBody); !errors.Is(err, store.ErrConflict) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestCreateSession_RecordsSkillVersionAndGuardedInstruction(t *testing.T) {
+	e := setup(t)
+	e.do(t, "PUT", "/api/profile", profileBody)
+	_, sk := e.do(t, "POST", "/api/skills", map[string]any{"slug": "mine", "name": "自作", "body": skillBody})
+	v1 := sk["id"].(string)
+
+	var instruction string
+	e.gemini.CreateLiveTokenFunc = func(ctx context.Context, in gemini.LiveTokenInput) (gemini.LiveToken, error) {
+		instruction = in.SystemInstruction
+		return gemini.LiveToken{Token: "auth_tokens/test"}, nil
+	}
+	_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": v1})
+	sessionID := b["sessionId"].(string)
+
+	t.Run("システムインストラクションは固定ルールがスキル部を挟む", func(t *testing.T) {
+		head, tail := strings.Index(instruction, "# 固定ルール(最優先。"), strings.LastIndex(instruction, "# 固定ルールの再確認")
+		open, closeIdx := strings.Index(instruction, "<skill>"), strings.LastIndex(instruction, "</skill>")
+		if head < 0 || head > open || closeIdx > tail {
+			t.Errorf("instruction = %s", instruction)
+		}
+	})
+	t.Run("スキルを更新してもセッションは使用したバージョンを指す", func(t *testing.T) {
+		if s, b := e.do(t, "PUT", "/api/skills/"+v1, map[string]any{"name": "自作2", "body": skillBodyV2}); s != 200 || b["version"] != float64(2) {
+			t.Fatalf("%d %v", s, b)
+		}
+		_, got := e.do(t, "GET", "/api/sessions/"+sessionID, nil)
+		if got["skillId"] != v1 {
+			t.Errorf("skillId = %v, want %s", got["skillId"], v1)
+		}
+		old, err := e.st.GetSkill(t.Context(), v1)
+		if err != nil || old.Version != 1 {
+			t.Errorf("v1 = %+v, %v", old, err)
 		}
 	})
 }

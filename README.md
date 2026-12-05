@@ -46,10 +46,10 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 ## プライバシー・ログ・利用量
 
 - **ログ**: アプリログは構造化(JSON)で、`internal/logging` が個人情報・文字起こし本文・プロンプト・トークンなどを出さない(属性名の遮断 + メールアドレス・電話番号・API キー・認証情報入り URL の伏せ字)。1 リクエスト 1 行(メソッド・パス・ステータス・所要時間)のみ。レベルは `LOG_LEVEL`。
-- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` は**値が未決定のため既定は未設定**(上限なし)。方針は [ADR-0014](docs/adr/0014-gemini-paid-tier-and-usage-limits.md)(proposed)。
-- **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)のプロジェクトの `GEMINI_API_KEY` を使う運用を提案している(ADR-0014、オーナー確認前)。
+- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` は**値が未決定のため既定は未設定**(上限なし)。方針は [ADR-0015](docs/adr/0015-gemini-paid-tier-and-usage-limits.md)(proposed)。
+- **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)のプロジェクトの `GEMINI_API_KEY` を使う運用を提案している(ADR-0015、オーナー確認前)。
 - **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](docs/requirements/03-specification.md))。
-- **手元での確認(API キーが必要な部分)**: `.env.local` に `GEMINI_API_KEY` と `SESSION_MAX_MINUTES=1` を設定して `pnpm dev`、ログイン後に練習を開始して 1 分以上たったときの Live API の挙動(トークンの `expireTime` で接続が切れるか)を確かめ、結果を ADR-0014 に追記する(未検証)。`curl -b <ログインのクッキー> localhost:3000/api/usage` で利用時間が増えること、ターミナルのログに本文・メールアドレスが出ていないことも確認できる。
+- **手元での確認(API キーが必要な部分)**: `.env.local` に `GEMINI_API_KEY` と `SESSION_MAX_MINUTES=1` を設定して `pnpm dev`、ログイン後に練習を開始して 1 分以上たったときの Live API の挙動(トークンの `expireTime` で接続が切れるか)を確かめ、結果を ADR-0015 に追記する(未検証)。`curl -b <ログインのクッキー> localhost:3000/api/usage` で利用時間が増えること、ターミナルのログに本文・メールアドレスが出ていないことも確認できる。
 
 ## データベース(Neon Postgres)
 
@@ -75,6 +75,10 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 
 Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 
+## デプロイ
+
+Vercel(Production は `main`、PR は Preview)にデプロイする。環境変数の一覧、Vercel / Neon / Google OAuth / R2 の設定手順(オーナー作業)、デプロイ後の確認は [docs/deploy.md](docs/deploy.md)。R2 は録音を採用する場合のみ必要で、署名付き URL の下地(`internal/external/r2`)だけを用意してある。
+
 ## ドキュメント
 
 | 文書 | 内容 |
@@ -82,6 +86,7 @@ Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関�
 | [docs/requirements/01-problem-and-needs.md](docs/requirements/01-problem-and-needs.md) | 課題・ペルソナ・要求 |
 | [docs/requirements/02-requirements.md](docs/requirements/02-requirements.md) | 機能要件・非機能要件・優先度 |
 | [docs/requirements/03-specification.md](docs/requirements/03-specification.md) | 画面・セッションの流れ・データ・API 境界・スキル機構・プライバシー・音声保存方針 |
+| [docs/deploy.md](docs/deploy.md) | デプロイ手順(Vercel / Neon / R2)・環境変数一覧・CI/CD |
 | [docs/api/README.md](docs/api/README.md) | API 仕様(OpenAPI は [openapi.yaml](docs/api/openapi.yaml)、モックは `mocks/`) |
 | [docs/design/README.md](docs/design/README.md) | デザイン方針(TaviNikkiy Design System をベースに配色のみ変更) |
 | [docs/design/color-tokens.md](docs/design/color-tokens.md) | 新カラートークン(light / dark)とコントラスト |

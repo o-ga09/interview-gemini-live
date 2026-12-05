@@ -184,3 +184,22 @@ describe("newCustomSlug / addTopic", () => {
     expect(addTopic(topics, input)).toEqual(want);
   });
 });
+
+describe("標準スキル(internal/skill/standard)", () => {
+  const files = import.meta.glob("../internal/skill/standard/*.json", { eager: true }) as Record<
+    string,
+    { default: { name: string; definition: unknown } }
+  >;
+
+  it("3 種が同梱されている", () => {
+    expect(Object.keys(files)).toHaveLength(3);
+  });
+
+  it.each(Object.entries(files))("%s は画面の定義として読め、保存前の検証を通る", (_, file) => {
+    const { name, definition } = file.default;
+    const body = JSON.stringify(definition);
+    const form = formFromSkill(skill(body, name), false);
+    expect(validateSkillForm(form)).toBeNull();
+    expect(parseSkillDefinition(body)).toEqual(definition);
+  });
+});

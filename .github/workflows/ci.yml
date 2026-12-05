@@ -4,6 +4,14 @@ name: CI
 on:
   pull_request:
 
+# 権限は読み取りのみ。古い実行は新しい push で打ち切る。
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   web:
     runs-on: ubuntu-latest

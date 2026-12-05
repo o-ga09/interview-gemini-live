@@ -21,7 +21,7 @@ const (
 const (
 	// usageListLimit は 1 か月に数える最大セッション数(個人利用の想定を十分に超える)。
 	usageListLimit = 1000
-	// defaultAlertRatio は月間上限に対するアラート比率の既定。仮置き(未決定。ADR-0014)。
+	// defaultAlertRatio は月間上限に対するアラート比率の既定。仮置き(未決定。ADR-0015)。
 	defaultAlertRatio = 0.8
 	usageMonthLayout  = "2006-01"
 )

@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/skill"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -102,11 +103,11 @@ func (s *Server) CreateSession(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 
-	skill, err := s.store.GetSkill(ctx, req.SkillID)
+	sk, err := s.store.GetSkill(ctx, req.SkillID)
 	if err != nil {
 		return fromStore(err, msgSkillNotFound, "")
 	}
-	def := parseSkillDefinition(skill.Body)
+	def := skill.ParseLenient(sk.Body)
 
 	var (
 		profile   *ProfileInput
@@ -127,7 +128,7 @@ func (s *Server) CreateSession(c *echo.Context) error {
 		profile, profileID = &p.ProfileInput, &row.ID
 	}
 	view := newProfileView(profile, req.Scopes())
-	if missing := def.missingRequirement(view); missing != "" {
+	if missing := missingRequirement(def, view); missing != "" {
 		return errUnprocessable("このスキルには" + missing + "の入力が必要です。")
 	}
 
@@ -135,7 +136,7 @@ func (s *Server) CreateSession(c *echo.Context) error {
 	newSessionExpires := now.Add(liveTokenNewSessionTTL)
 	token, err := s.gemini.CreateLiveToken(ctx, gemini.LiveTokenInput{
 		Model:                s.cfg.LiveModel,
-		SystemInstruction:    buildSystemInstruction(skill.Name, def, view),
+		SystemInstruction:    buildSystemInstruction(sk.Name, def, view),
 		NewSessionExpireTime: newSessionExpires,
 		ExpireTime:           now.Add(s.liveTokenTTL()),
 	})
@@ -149,7 +150,7 @@ func (s *Server) CreateSession(c *echo.Context) error {
 			return err
 		}
 	}
-	sess, err := s.store.CreateSession(ctx, skill.ID, profileID, snapshot, s.cfg.LiveModel)
+	sess, err := s.store.CreateSession(ctx, sk.ID, profileID, snapshot, s.cfg.LiveModel)
 	if err != nil {
 		return err
 	}
@@ -309,16 +310,16 @@ func (s *Server) CreateEvaluation(c *echo.Context) error {
 	if len(turns) == 0 {
 		return errUnprocessable("文字起こしが無いため評価を生成できません。")
 	}
-	skill, err := s.store.GetSkill(ctx, sess.SkillID)
+	sk, err := s.store.GetSkill(ctx, sess.SkillID)
 	if err != nil {
 		return err
 	}
-	def := parseSkillDefinition(skill.Body)
+	def := skill.ParseLenient(sk.Body)
 	if len(def.Criteria) == 0 {
 		return errUnprocessable("スキルに評価基準が無いため評価を生成できません。")
 	}
 
-	in := gemini.EvaluateInput{Model: s.cfg.EvalModel, SkillName: skill.Name, MaxScore: maxScore}
+	in := gemini.EvaluateInput{Model: s.cfg.EvalModel, SkillName: sk.Name, MaxScore: maxScore}
 	for _, k := range def.Criteria {
 		in.Criteria = append(in.Criteria, gemini.Criterion{Name: k.Name, Weight: k.Weight})
 	}

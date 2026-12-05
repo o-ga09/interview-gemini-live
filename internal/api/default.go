@@ -61,7 +61,13 @@ func defaultServer(ctx context.Context) (*Server, error) {
 		return nil, err
 	}
 	client := gemini.NewREST(os.Getenv(envGeminiAPIKey), "", nil)
-	defaultS = NewServer(store.New(g), client, cfg, logging.FromEnv())
+	s := NewServer(store.New(g), client, cfg, logging.FromEnv())
+	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。
+	if err := s.SyncStandardSkills(ctx); err != nil {
+		_ = db.Close(g)
+		return nil, err
+	}
+	defaultS = s
 	return defaultS, nil
 }
 
