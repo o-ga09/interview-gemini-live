@@ -1,13 +1,13 @@
 # API 仕様
 
-面接練習アプリの HTTP/JSON API。Go Route Handlers(`app/api/**/route.go`)で実装する。
+面接練習アプリの HTTP/JSON API。Go Route Handler で実装する。Vercel Hobby の Functions 数の上限(12)に収めるため、`/api/**` は 1 つのキャッチオール(`app/api/[[...path]]/route.go`)にまとめ、`internal/api/routes.go` のルート表で振り分ける。
 機械可読な正本は [`openapi.yaml`](openapi.yaml)(OpenAPI 3.1)。本書は読み物としての要約で、食い違ったら `openapi.yaml` を正とする。
 
 - 元になる仕様: [03-specification.md §4](../requirements/03-specification.md)、画面との対応は §2
 - 実装言語に依存させず、失敗時に別ランタイムへ退避できるよう HTTP 仕様で固定する(NF-10、[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))
 - 公開ドキュメント(Redoc): GitHub Pages(`main` へのマージで自動デプロイ。[下記](#ドキュメントの公開))
 
-> ステータス: **全エンドポイント実装済み**(`internal/api`。ルーティングは Next.js(`app/api/**/route.go`)が担い、各 route.go が `api.Serve(w, r, (*api.Server).CreateSession)` のようにハンドラを直接渡す。Echo v5 はリクエストの Bind・Validate(go-playground/validator)とレスポンス出力にだけ使う)。フロントエンドは引き続き [MSW モック](#モック)でも開発できる。
+> ステータス: **全エンドポイント実装済み**(`internal/api`。ルーティングは `internal/api/routes.go` のルート表(`"POST /api/sessions": (*Server).CreateSession` のようにハンドラを直接対応付ける。パスパラメータは `r.PathValue`)で、キャッチオールの `app/api/[[...path]]/route.go` から呼ばれる。Echo v5 はリクエストの Bind・Validate(go-playground/validator)とレスポンス出力にだけ使う)。フロントエンドは引き続き [MSW モック](#モック)でも開発できる。
 >
 > 実装時の補足(仕様に書かれていない点の判断):
 >
