@@ -16,6 +16,7 @@ import (
 	"github.com/o-ga09/interview-gemini-live/internal/db"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini/mock"
+	"github.com/o-ga09/interview-gemini-live/internal/logging"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 	"github.com/o-ga09/interview-gemini-live/internal/testdb"
 )
@@ -37,7 +38,10 @@ type env struct {
 }
 
 // setup は実 DB(分離スキーマ)と moq の Gemini モックで API を組み立てる。
-func setup(t *testing.T) *env {
+func setup(t *testing.T) *env { return setupWith(t, nil, io.Discard) }
+
+// setupWith は設定の変更(mod)とログの出力先(logw)を指定できる setup。
+func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
 	t.Helper()
 	url := testdb.New(t)
 	ctx := t.Context()
@@ -66,8 +70,11 @@ func setup(t *testing.T) *env {
 			return res, nil
 		},
 	}
-	srv := api.NewServer(st, gm, api.Config{LiveModel: "live-model", EvalModel: "eval-model", Now: func() time.Time { return fixedNow }},
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	cfg := api.Config{LiveModel: "live-model", EvalModel: "eval-model", Now: func() time.Time { return fixedNow }}
+	if mod != nil {
+		mod(&cfg)
+	}
+	srv := api.NewServer(st, gm, cfg, logging.New(logw, slog.LevelDebug))
 	return &env{h: nextRoutes(srv), st: st, gemini: gm, standard: std, srv: srv}
 }
 
@@ -91,6 +98,7 @@ func nextRoutes(srv *api.Server) http.Handler {
 		"PUT /api/skills/{id}":               (*api.Server).UpdateSkill,
 		"DELETE /api/skills/{id}":            (*api.Server).DeleteSkill,
 		"DELETE /api/data":                   (*api.Server).DeleteAllData,
+		"GET /api/usage":                     (*api.Server).GetUsage,
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { srv.Serve(w, r, h) })
 	}

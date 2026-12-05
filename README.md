@@ -43,6 +43,14 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 | `pnpm test:go` | Go のテスト(`go test ./...`) |
 | `pnpm build` | 本番ビルド(Go ルートのコンパイルを含む) |
 
+## プライバシー・ログ・利用量
+
+- **ログ**: アプリログは構造化(JSON)で、`internal/logging` が個人情報・文字起こし本文・プロンプト・トークンなどを出さない(属性名の遮断 + メールアドレス・電話番号・API キー・認証情報入り URL の伏せ字)。1 リクエスト 1 行(メソッド・パス・ステータス・所要時間)のみ。レベルは `LOG_LEVEL`。
+- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` は**値が未決定のため既定は未設定**(上限なし)。方針は [ADR-0015](docs/adr/0015-gemini-paid-tier-and-usage-limits.md)(proposed)。
+- **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)のプロジェクトの `GEMINI_API_KEY` を使う運用を提案している(ADR-0015、オーナー確認前)。
+- **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](docs/requirements/03-specification.md))。
+- **手元での確認(API キーが必要な部分)**: `.env.local` に `GEMINI_API_KEY` と `SESSION_MAX_MINUTES=1` を設定して `pnpm dev`、ログイン後に練習を開始して 1 分以上たったときの Live API の挙動(トークンの `expireTime` で接続が切れるか)を確かめ、結果を ADR-0015 に追記する(未検証)。`curl -b <ログインのクッキー> localhost:3000/api/usage` で利用時間が増えること、ターミナルのログに本文・メールアドレスが出ていないことも確認できる。
+
 ## データベース(Neon Postgres)
 
 接続・マイグレーション方針は [ADR-0011](docs/adr/0011-neon-connection-and-migrations.md)(proposed)。ORM は GORM、マイグレーションは sql-migrate。スキーマは `internal/db/migrations/`(`-- +migrate Up/Down`)、リポジトリ層は `internal/store`。

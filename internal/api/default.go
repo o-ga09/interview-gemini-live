@@ -2,13 +2,13 @@ package api
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 	"sync"
 
 	"github.com/o-ga09/interview-gemini-live/internal/db"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/logging"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -28,7 +28,7 @@ const (
 func Serve(w http.ResponseWriter, r *http.Request, h Handler) {
 	s, err := defaultServer(r.Context())
 	if err != nil {
-		slog.Error("api init failed", "err", err)
+		logging.FromEnv().Error("api init failed", "err", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"code":"internal_error","message":"サーバーでエラーが発生しました。"}`))
@@ -52,13 +52,16 @@ func defaultServer(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	g, err := db.Open(ctx, dbCfg)
 	if err != nil {
 		return nil, err
 	}
-	cfg := Config{LiveModel: envOr(envLiveModel, defaultLiveModel), EvalModel: envOr(envEvalModel, defaultEvalModel)}
 	client := gemini.NewREST(os.Getenv(envGeminiAPIKey), "", nil)
-	s := NewServer(store.New(g), client, cfg, slog.Default())
+	s := NewServer(store.New(g), client, cfg, logging.FromEnv())
 	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。
 	if err := s.SyncStandardSkills(ctx); err != nil {
 		_ = db.Close(g)
