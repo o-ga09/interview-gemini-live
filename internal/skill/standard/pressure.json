@@ -1,0 +1,24 @@
+{
+  "name": "圧迫気味の面接",
+  "definition": {
+    "type": "圧迫気味",
+    "tone": "厳しめ",
+    "voice": "A",
+    "description": "厳しめの追及に、動じず答える練習をする面接。",
+    "persona": "厳しめな口調の圧迫気味。",
+    "topics": ["答えへの反論", "数字の根拠", "離職理由", "想定外の質問"],
+    "phases": { "intro": 2, "main": 14, "questions": 3, "closing": 1 },
+    "criteria": [
+      { "id": "c1", "name": "冷静さ", "weight": 30 },
+      { "id": "c2", "name": "根拠の提示", "weight": 30 },
+      { "id": "c3", "name": "簡潔さ", "weight": 20 },
+      { "id": "c4", "name": "切り返し", "weight": 20 }
+    ],
+    "extraInstruction": "回答の根拠・数字・因果を鋭く問い返し、あえて反論もする。ただし追及するのは回答内容だけで、人格や属性には触れない。",
+    "requirements": [
+      { "scope": "target", "required": true },
+      { "scope": "workHistory", "required": false }
+    ],
+    "questionCount": 8
+  }
+}

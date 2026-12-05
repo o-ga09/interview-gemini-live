@@ -73,6 +73,30 @@ export type Session = {
 
 export type SessionList = { items: Session[]; nextCursor: string | null };
 
+export type SessionUsage = {
+  sessionId: string;
+  startedAt: string;
+  status: SessionStatus;
+  durationSeconds: number;
+};
+/** unlimited=月間上限が未設定 / warning=上限×alertRatio 以上 / exceeded=上限以上 */
+export type UsageStatus = "unlimited" | "ok" | "warning" | "exceeded";
+export type Usage = {
+  /** YYYY-MM(JST) */
+  month: string;
+  timezone: "Asia/Tokyo";
+  sessionCount: number;
+  totalSeconds: number;
+  sessions: SessionUsage[];
+  /** 上限は未決定(仕様 §9 Q4 / Q10)のため、未設定なら null */
+  limits: {
+    maxSessionSeconds: number | null;
+    monthlyLimitSeconds: number | null;
+    alertRatio: number;
+  };
+  status: UsageStatus;
+};
+
 export type TranscriptTurn = { seq: number; speaker: Speaker; text: string; spokenAt: string };
 
 export type SaveTranscriptRequest = {

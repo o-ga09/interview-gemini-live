@@ -190,6 +190,28 @@ describe("skills", () => {
   });
 });
 
+describe("usage", () => {
+  it("月ごとにセッションの利用時間を集計する(上限は未設定)", async () => {
+    const res = await call("GET", "/api/usage?month=2026-12");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      month: "2026-12",
+      timezone: "Asia/Tokyo",
+      sessionCount: 1,
+      totalSeconds: 900,
+      sessions: [{ sessionId: SESSION_COMPLETED.id, status: "completed", durationSeconds: 900 }],
+      limits: { maxSessionSeconds: null, monthlyLimitSeconds: null },
+      status: "unlimited",
+    });
+  });
+
+  it("別の月は空、形式不正は 400", async () => {
+    const empty = await (await call("GET", "/api/usage?month=2000-01")).json();
+    expect(empty).toMatchObject({ sessionCount: 0, totalSeconds: 0, sessions: [] });
+    expect((await call("GET", "/api/usage?month=2026-13")).status).toBe(400);
+  });
+});
+
 describe("data", () => {
   it("confirm が無いと 400、あれば自作スキル・履歴・プロフィールを消す(標準スキルは残る)", async () => {
     await call("POST", "/api/skills", { slug: "mine", name: "n", body: "b" });
@@ -199,5 +221,10 @@ describe("data", () => {
     expect((await call("GET", "/api/profile")).status).toBe(404);
     expect((await (await call("GET", "/api/sessions")).json()).items).toEqual([]);
     expect((await (await call("GET", "/api/skills")).json()).items).toHaveLength(2);
+    // セッションとその文字起こし・評価も、詳細・利用量のどちらからも見えなくなる
+    expect((await call("GET", `/api/sessions/${SESSION_COMPLETED.id}`)).status).toBe(404);
+    expect(await (await call("GET", "/api/usage?month=2026-12")).json()).toMatchObject({
+      sessionCount: 0,
+    });
   });
 });

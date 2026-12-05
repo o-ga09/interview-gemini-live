@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/o-ga09/interview-gemini-live/internal/skill"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
 
@@ -55,6 +57,9 @@ func (s *Server) CreateSkill(c *echo.Context) error {
 	if err := bindBody(c, &in); err != nil {
 		return err
 	}
+	if err := validateSkillBody(in.Body); err != nil {
+		return err
+	}
 	ctx := c.Request().Context()
 	// 既存 slug への作成は新バージョンの追加(更新)になってしまうため、先に重複を弾く。
 	_, err := s.store.GetLatestSkill(ctx, in.Slug)
@@ -91,6 +96,9 @@ func (s *Server) UpdateSkill(c *echo.Context) error {
 	if err := bindBody(c, &in); err != nil {
 		return err
 	}
+	if err := validateSkillBody(in.Body); err != nil {
+		return err
+	}
 	next, err := s.store.CreateSkillVersion(c.Request().Context(), k.Slug, k.Kind, in.Name, in.Body)
 	if err != nil {
 		return fromStore(err, msgSkillNotFound, "同時に更新されました。もう一度お試しください。")
@@ -124,4 +132,32 @@ func (s *Server) skillByID(c *echo.Context) (store.Skill, error) {
 		return store.Skill{}, fromStore(err, msgSkillNotFound, "")
 	}
 	return k, nil
+}
+
+// SyncStandardSkills は同梱の標準スキル(internal/skill/standard)を DB に反映する。
+// 標準スキルと同じ slug の自作スキルがある場合はその slug をスキップする(自作を壊さない)。
+func (s *Server) SyncStandardSkills(ctx context.Context) error {
+	for _, st := range skill.StandardSkills() {
+		added, err := s.store.EnsureStandardSkill(ctx, st.Slug, st.Name, st.Body())
+		switch {
+		case errors.Is(err, store.ErrConflict):
+			s.log.Warn("standard skill slug is used by a custom skill; skipped", "slug", st.Slug)
+		case err != nil:
+			return err
+		case added:
+			s.log.Info("standard skill synced", "slug", st.Slug)
+		}
+	}
+	return nil
+}
+
+// validateSkillBody は作成・更新時に本文がスキル定義(ADR-0014)として正しいか検証する。
+func validateSkillBody(body string) error {
+	if _, err := skill.Parse(body); err != nil {
+		if skill.IsValidation(err) {
+			return errBadRequest("body: " + err.Error())
+		}
+		return err
+	}
+	return nil
 }

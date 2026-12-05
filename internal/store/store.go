@@ -307,3 +307,38 @@ func (s *Store) ListExpiredRecordings(ctx context.Context, now time.Time) ([]Rec
 func (s *Store) DeleteRecording(ctx context.Context, id string) error {
 	return requireAffected(s.q(ctx).Delete(&Recording{}, "id = ?", id))
 }
+
+// EnsureStandardSkill は標準スキルを DB に同期する。最新バージョンの名前・本文が一致すれば何もせず、
+// 無い・内容が変わった場合は新バージョンを追加する(過去のセッションが参照するバージョンは残る)。
+// slug が自作スキルに使われている場合は ErrConflict。複数インスタンスの同時起動で重複しないよう slug ごとに排他する。
+// 追加したら true を返す。
+func (s *Store) EnsureStandardSkill(ctx context.Context, slug, name, body string) (added bool, err error) {
+	err = s.q(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext(?))`, "skill:"+slug).Error; err != nil {
+			return err
+		}
+		var cur Skill
+		err := tx.Where("slug = ?", slug).Order("version DESC").Take(&cur).Error
+		switch {
+		case err == nil:
+			if cur.Kind != "standard" {
+				return ErrConflict
+			}
+			if cur.Name == name && cur.Body == body {
+				return nil
+			}
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return err
+		}
+		res := tx.Exec(
+			`INSERT INTO skills (slug, version, kind, name, body)
+			 SELECT @slug, COALESCE(MAX(version), 0) + 1, 'standard', @name, @body FROM skills WHERE slug = @slug`,
+			map[string]any{"slug": slug, "name": name, "body": body})
+		if res.Error != nil {
+			return mapErr(res.Error)
+		}
+		added = true
+		return nil
+	})
+	return added, err
+}

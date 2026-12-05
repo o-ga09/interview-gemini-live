@@ -20,6 +20,8 @@
 | [0011](0011-neon-connection-and-migrations.md) | Neon への接続は GORM(pgx)+ pooled 接続、マイグレーションは sql-migrate(direct 接続)とする | proposed | 2026-12-04 |
 | [0012](0012-personal-data-retention-and-snapshot.md) | 個人情報の保護・保存期間・削除手順と Profile スナップショットの方針案 | proposed | 2026-12-04 |
 | [0013](0013-google-login-single-owner.md) | アクセス制御は Auth.js の Google ログイン(許可メールアドレス 1 件)とする | proposed | 2026-12-05 |
+| [0014](0014-skill-definition-format.md) | スキルの定義形式は検証つきの JSON とし、標準スキルはリポジトリに同梱して DB に同期する | proposed | 2026-12-05 |
+| [0015](0015-gemini-paid-tier-and-usage-limits.md) | Gemini API は Paid tier で運用し、利用量(時間)の上限は設定値として下地だけ用意する | proposed | 2026-12-05 |
 
 ステータス: `proposed`(提案中・オーナー未確認)/ `accepted` / `rejected` / `deprecated` / `superseded by ADR-NNNN`。
 0002〜0004、0009、0010 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の「要確認」事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は未解決です。
