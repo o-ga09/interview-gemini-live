@@ -10,3 +10,6 @@ next-env.d.ts
 coverage
 .vercel-go
 dist-api
+
+# MSW の Service Worker(msw init で生成。docs/api/README.md)
+public/mockServiceWorker.js

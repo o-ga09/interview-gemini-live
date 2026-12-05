@@ -17,7 +17,7 @@ export function AppSidebar({ brandName, brandTagline, cta, items, footnote }: Ap
   return (
     <nav
       aria-label="メインメニュー"
-      className="flex min-w-0 flex-col gap-6 border-r border-main-200 bg-main-50 px-4 py-6"
+      className="flex min-w-0 flex-1 flex-col gap-6 border-r border-main-200 bg-main-50 px-4 py-6"
     >
       <div className="flex items-center gap-2.5 px-2">
         <div
