@@ -44,7 +44,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm api:lint
       - run: pnpm test
-      - run: go vet ./...
+      - run: go vet ./internal/... ./cmd/...
       - run: test -z "$(gofmt -l .)"
       - run: pnpm test:go
       # Go Route Handlers のコンパイルを含むため Go が必要

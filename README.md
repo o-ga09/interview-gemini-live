@@ -40,7 +40,7 @@ pnpm dev                     # http://localhost:3000 (Turbopack)。GET /api/heal
 | `pnpm lint` / `pnpm format` | oxlint + oxfmt による lint / format(Markdown は対象外) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | Vitest |
-| `pnpm test:go` | Go のテスト(`go test ./...`) |
+| `pnpm test:go` | Go のテスト(`go test ./internal/... ./cmd/...`。`app/api/[[...path]]` の名前に `...` があり `./...` は使えない) |
 | `pnpm build` | 本番ビルド(Go ルートのコンパイルを含む) |
 
 ## プライバシー・ログ・利用量
@@ -73,7 +73,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 2. コンソールの Connect で **pooled**(ホスト名に `-pooler`)の接続文字列を `DATABASE_URL` に、**direct**(`-pooler` なし)を `DATABASE_URL_UNPOOLED` に設定する(`.env.local` または Vercel の環境変数。コミットしない)。
 3. マイグレーションは、Vercel のビルド時(Production / Preview 共通)に `scripts/vercel-build.sh` が自動で適用する(Vercel の環境変数 `DATABASE_URL_UNPOOLED` を使用)。失敗するとビルドが止まる。Preview は Neon の Preview ブランチ(`preview/<git ブランチ名>`、`main` から作成)に分離され、Production は `main` ブランチを使う(Vercel の Neon 連携の「Create database branch for deployment」)。ローカルから適用する場合は `pnpm db:migrate`。
 
-Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
+Go Route Handler は `app/**/route.go`(`package route`、`GET`/`POST` 等の関数)。**API は 1 つのキャッチオール `app/api/[[...path]]/route.go` にまとめ**(Vercel の Hobby プランは 1 デプロイ 12 Functions まで。ルートごとに分けると超える)、振り分けは `internal/api/routes.go` のルート表で行う。エンドポイントを足すときはルート表に 1 行足す(`route.go` は触らない)。静的な `app/api/live`(WebSocket プロキシ)・`app/api/auth` は Next.js の優先順位でキャッチオールより先に選ばれる。experimental のため `next.config.ts` の `experimental.goRoutes` を有効化している([ADR-0002](docs/adr/0002-nextjs-with-go-route-handlers.md))。CI は `.github/workflows/ci.yml`。
 
 ## デプロイ
 

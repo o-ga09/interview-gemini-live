@@ -9,7 +9,7 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | 領域 | 内容 |
 |---|---|
 | ビルド | Vercel が `vercel.json` の `buildCommand`(`sh scripts/vercel-build.sh`)を実行する。Go を取得して PATH に通し(ビルドイメージに Go が無いため)、DB マイグレーション(`go run ./cmd/migrate`)を適用してから `pnpm run build` する |
-| 実行 | Next.js(`experimental.goRoutes`)。`/api/**` は Go Route Handler(`app/**/route.go`)、ログインは Auth.js |
+| 実行 | Next.js(`experimental.goRoutes`)。`/api/**` は 1 つのキャッチオールの Go Route Handler(`app/api/[[...path]]/route.go`。Hobby の 12 Functions 制限のため。振り分けは `internal/api/routes.go`)、ログインは Auth.js |
 | DB | Neon。Production は `main` ブランチ、Preview は Vercel の Neon 連携が作る `preview/<git ブランチ名>` ブランチ([ADR-0011](adr/0011-neon-connection-and-migrations.md)) |
 | 録音(任意) | Cloudflare R2。非公開バケット + 署名付き URL(§5)。録音機能そのもの(F-12、#17)は未実装 |
 | CI | GitHub Actions(`.github/workflows/ci.yml`、`pull_request` のみ)。lint・型・OpenAPI lint・Vitest・`go vet`・gofmt・Go テスト(Postgres service container)・`pnpm build` |

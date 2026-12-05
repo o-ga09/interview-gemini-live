@@ -10,7 +10,7 @@
     "format": "oxfmt .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:go": "go test ./...",
+    "test:go": "go test ./internal/... ./cmd/...",
     "mock:live": "node mocks/live-server.ts",
     "db:migrate": "go run ./cmd/migrate",
     "api:lint": "redocly lint",
