@@ -25,7 +25,7 @@
 | [0016](0016-evaluation-after-session.md) | 評価は終了後に別のテキストモデルで生成する(案 B)。文字起こしの保存は opt-in | accepted | 2026-12-05 |
 
 ステータス: `proposed`(提案中)/ `accepted` / `rejected` / `deprecated` / `superseded by ADR-NNNN`。
-0002〜0004、0009、0010 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の「要確認」事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は未解決です。
+0002〜0004、0009、0010 の **accepted は「技術の採用」についてのオーナー指定**であり、各 ADR 内の確認事項(Go Route Handlers の制約、採用モデル、assistant-ui と音声の連携など)は、確認結果を各 ADR に追記しています。
 
 ## 追加手順
 

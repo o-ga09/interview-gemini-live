@@ -49,7 +49,7 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 1. Vercel で GitHub リポジトリ `o-ga09/interview-gemini-live` を Import する。Framework は Next.js(`vercel.json` に指定済み)。Build Command は `vercel.json` が優先されるため上書きしない。
 2. Project Settings > Git で Production Branch が `main` であることを確認する。
 3. Project Settings > Environment Variables に §2 の変数を設定する(Neon の 2 変数は §3.2 で自動設定)。
-4. Settings > Functions で関数のリージョン(Neon と同じリージョン推奨)と最大実行時間を確認する。Hobby / Pro の上限は [ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md) の記載(要再確認)。
+4. Settings > Functions で関数のリージョン(Neon と同じリージョン推奨)と最大実行時間を確認する。Hobby / Pro の上限は [ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md) の記載。
 
 ### 3.2 Neon(Vercel Marketplace)
 

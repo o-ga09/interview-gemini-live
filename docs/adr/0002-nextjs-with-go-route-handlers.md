@@ -37,7 +37,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 * `route.go` を App Router の任意の位置に置く。Turbopack がネイティブ実行ファイルにコンパイルし、そのルートパスで配信する(残りは TypeScript のまま)。
 * 例: `app/api/hello/route.go`(`package route`、`func GET(w http.ResponseWriter, r *http.Request)`)が `GET /api/hello` を処理する。編集時は自動再コンパイルされる。
 
-### 要確認(ブログに記載がなく、推測しない)
+### 確認事項と結果(ブログに記載がなかった点)
 
 * POST/PUT/DELETE、動的ルート(`{id}`)、リクエストボディ/ヘッダーの扱い(**実装で確認済み**: キャッチオール `app/api/[[...path]]/route.go` から `internal/api` のルート表で振り分け、`r.PathValue` でパスパラメータを取る)
 * 環境変数(API キー)の受け渡し、依存モジュール(go.mod)の扱い(**実装で確認済み**: 環境変数は Go から読み、依存は `go.mod` で管理)

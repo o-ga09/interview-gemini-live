@@ -71,7 +71,7 @@
 | `GET /api/usage?month=YYYY-MM` | 月ごとのセッション利用時間と上限に対する状態(JST、省略時は今月) | (画面は未設計) | 200 |
 | `DELETE /api/data?confirm=delete-all` | 全データ削除 | S-8 | 204 |
 
-> `GET /api/usage` は NF-8(利用量の把握)のために追加した。上限値は未決定のため `limits` は未設定なら null([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))。UI は画面設計(Artifact)に無いため未実装(API とクライアントまで)。
+> `GET /api/usage` は NF-8(利用量の把握)のために追加した。`limits` は上限未設定なら null(値の設定は Issue #43)([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))。UI は画面設計(Artifact)に無いため未実装(API とクライアントまで)。
 >
 > `DELETE /api/data` は仕様 §4.2 の表に無く、S-8「全データ削除」(F-10、NF-4)のために追加した。不要・別設計にするならレビューで指摘してほしい。
 
@@ -162,7 +162,7 @@ wss://<host>/api/live?ticket=<token>[&resume=<セッション再開ハンドル>
 
 | 項目 | 現状の置き方 | 参照 |
 |---|---|---|
-| 認証・アクセス制御 | Google ログインを実装済み(`proxy.ts`)。OpenAPI への `securitySchemes` と 401 の追記は未了 | 仕様 §9 Q1、ADR-0013 |
+| 認証・アクセス制御 | Google ログインを実装済み(`proxy.ts`)。OpenAPI には `securitySchemes` を記載しない(`proxy.ts` で一括して扱う) | 仕様 §9 Q1、ADR-0013 |
 | 評価生成方式 | 案 B(終了後に別呼び出し)を API 化。`method` で生成方法を記録 | 仕様 §9 Q3 |
 | スキル本文の形式 | JSON(サーバー側で検証し、違反は 400)。ADR-0014 | 仕様 §6.3 |
 | 録音(F-12) | API なし(採用が決まったら署名付き URL 発行 API を追加) | 仕様 §9 Q7 |
