@@ -1,0 +1,82 @@
+package api
+
+import (
+	"regexp"
+	"time"
+)
+
+// リクエスト型。検証は validate タグ(go-playground/validator)で宣言する。
+
+var reUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func isUUID(s string) bool { return reUUID.MatchString(s) }
+
+// ---- skills ----
+
+type ListSkillsQuery struct {
+	Kind string `query:"kind" validate:"omitempty,oneof=standard custom"`
+}
+
+type CreateSkillRequest struct {
+	Slug string `json:"slug" validate:"required,slug"`
+	Name string `json:"name" validate:"required,max=100"`
+	Body string `json:"body" validate:"required,max=20000"`
+}
+
+type UpdateSkillRequest struct {
+	Name string `json:"name" validate:"required,max=100"`
+	Body string `json:"body" validate:"required,max=20000"`
+}
+
+// ---- sessions ----
+
+// プロフィール項目(openapi の ProfileScope)。
+const (
+	scopeWorkHistory = "workHistory"
+	scopeSkills      = "skills"
+	scopeEducation   = "education"
+	scopeTarget      = "target"
+	scopeSelfPR      = "selfPr"
+)
+
+var allScopes = []string{scopeWorkHistory, scopeSkills, scopeEducation, scopeTarget, scopeSelfPR}
+
+type CreateSessionRequest struct {
+	SkillID string `json:"skillId" validate:"required,uuid"`
+	// ProfileScope: nil(省略)は全項目、空配列はプロフィールを使わない。
+	ProfileScope []string `json:"profileScope" validate:"omitempty,unique,dive,oneof=workHistory skills education target selfPr"`
+}
+
+// Scopes は使うプロフィール項目を返す。
+func (r CreateSessionRequest) Scopes() []string {
+	if r.ProfileScope == nil {
+		return allScopes
+	}
+	return r.ProfileScope
+}
+
+type ListSessionsQuery struct {
+	// Limit は省略時 20。0 などの範囲外は 400(ポインタで「未指定」と区別する)。
+	Limit  *int   `query:"limit" validate:"omitempty,min=1,max=100"`
+	Cursor string `query:"cursor"`
+}
+
+type TranscriptTurnInput struct {
+	Seq      int       `json:"seq" validate:"min=0"`
+	Speaker  string    `json:"speaker" validate:"oneof=interviewer candidate"`
+	Text     string    `json:"text" validate:"required,max=20000"`
+	SpokenAt time.Time `json:"spokenAt" validate:"required"`
+}
+
+type SaveTranscriptRequest struct {
+	Status  string    `json:"status" validate:"oneof=completed aborted"`
+	EndedAt time.Time `json:"endedAt" validate:"required"`
+	// Turns は必須(空配列は可)。seq は重複不可。
+	Turns []TranscriptTurnInput `json:"turns" validate:"required,max=5000,unique=Seq,dive"`
+}
+
+// ---- data ----
+
+type DeleteAllDataQuery struct {
+	Confirm string `query:"confirm" validate:"required,eq=delete-all"`
+}
