@@ -11,7 +11,7 @@
 >
 > 実装時の補足(仕様に書かれていない点の判断):
 >
-> - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008 は proposed)。一覧と設定手順は [deploy.md](../deploy.md)。
+> - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008)。一覧と設定手順は [deploy.md](../deploy.md)。
 > - 標準スキル(`hr-general` / `tech-interview` / `pressure`)は `internal/skill/standard` に同梱し、プロセスの最初のリクエストで DB に同期する(内容が変わると新バージョン)。自作スキルの作成・更新時は `body` をスキル定義([ADR-0014](../adr/0014-skill-definition-format.md))として検証し、違反は 400(メッセージは `body: ` で始まる)。
 > - 文字起こしの保存は opt-in(仕様 §7)。設定はこのブラウザの localStorage(S-8)で、サーバーには持たない。`POST /api/sessions/{id}/transcript` は受け取った `turns` をそのまま保存するので、保存しないときはクライアントが `turns: []`(終了の記録だけ)を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
@@ -27,7 +27,7 @@
 | 形式 | リクエスト・レスポンスとも `application/json`(204 は本文なし) |
 | ID | UUID |
 | 日時 | RFC 3339(UTC)。年月のみの項目(職歴の期間など)は `YYYY-MM` |
-| 認証 | **未決定**(仕様 §9 Q1 / NF-13)。決まり次第 `securitySchemes` を追加する |
+| 認証 | Auth.js の Google ログイン(セッションクッキー。[ADR-0013](../adr/0013-google-login-single-owner.md))。`proxy.ts` が保護し、未ログインの `/api/*` は 401。OpenAPI の `securitySchemes` には未記載 |
 | ユーザー | 持たない(個人利用。[ADR-0009](../adr/0009-personal-use-scope.md)) |
 | ログ | プロフィール・文字起こし本文などの個人情報をログに出さない(NF-9) |
 
@@ -71,7 +71,7 @@
 | `GET /api/usage?month=YYYY-MM` | 月ごとのセッション利用時間と上限に対する状態(JST、省略時は今月) | (画面は未設計) | 200 |
 | `DELETE /api/data?confirm=delete-all` | 全データ削除 | S-8 | 204 |
 
-> `GET /api/usage` は NF-8(利用量の把握)のために追加した。上限値は未決定のため `limits` は未設定なら null([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))。UI は画面設計(Artifact)に無いため未実装(API とクライアントまで)。
+> `GET /api/usage` は NF-8(利用量の把握)のために追加した。`limits` は上限未設定なら null(値の設定は Issue #43)([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))。UI は画面設計(Artifact)に無いため未実装(API とクライアントまで)。
 >
 > `DELETE /api/data` は仕様 §4.2 の表に無く、S-8「全データ削除」(F-10、NF-4)のために追加した。不要・別設計にするならレビューで指摘してほしい。
 
@@ -146,7 +146,7 @@ wss://<host>/api/live?ticket=<token>[&resume=<セッション再開ハンドル>
 ### `POST /api/sessions/{id}/evaluation`
 
 保存済みの文字起こしとスキルの評価基準から評価を生成する。文字起こしが無ければ 422、生成済みなら 409。
-文字起こしを保存しない設定(opt-in)のセッションでは、本文の `turns`(メモリ上の文字起こし)から評価を作る(`turns` は保存しない。保存済みがあればそちらを使い、本文は無視する)。文字起こしは 20 万文字まで(422)。テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが 2 回まで再試行し、それでも失敗なら 502(クライアントは再試行できる)。出力は構造化出力(JSON Schema)で形を固定し、サーバーでも検証する。生成方法(案 B)は [ADR-0016](../adr/0016-evaluation-after-session.md)(proposed)で `method` に記録する。評価は本人の振り返り専用で共有機能は無い。
+文字起こしを保存しない設定(opt-in)のセッションでは、本文の `turns`(メモリ上の文字起こし)から評価を作る(`turns` は保存しない。保存済みがあればそちらを使い、本文は無視する)。文字起こしは 20 万文字まで(422)。テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが 2 回まで再試行し、それでも失敗なら 502(クライアントは再試行できる)。出力は構造化出力(JSON Schema)で形を固定し、サーバーでも検証する。生成方法(案 B)は [ADR-0016](../adr/0016-evaluation-after-session.md)で `method` に記録する。評価は本人の振り返り専用で共有機能は無い。
 
 ## スキルのバージョン
 
@@ -162,9 +162,9 @@ wss://<host>/api/live?ticket=<token>[&resume=<セッション再開ハンドル>
 
 | 項目 | 現状の置き方 | 参照 |
 |---|---|---|
-| 認証・アクセス制御 | 未定義。決まったら `securitySchemes` と 401 を追加 | 仕様 §9 Q1 |
+| 認証・アクセス制御 | Google ログインを実装済み(`proxy.ts`)。OpenAPI には `securitySchemes` を記載しない(`proxy.ts` で一括して扱う) | 仕様 §9 Q1、ADR-0013 |
 | 評価生成方式 | 案 B(終了後に別呼び出し)を API 化。`method` で生成方法を記録 | 仕様 §9 Q3 |
-| スキル本文の形式 | 文字列として扱う | 仕様 §6.3 |
+| スキル本文の形式 | JSON(サーバー側で検証し、違反は 400)。ADR-0014 | 仕様 §6.3 |
 | 録音(F-12) | API なし(採用が決まったら署名付き URL 発行 API を追加) | 仕様 §9 Q7 |
 | Live API モデル名 | レスポンスの `model` で返す | ADR-0008 |
 | プロフィールのスナップショット | `PUT /api/profile` の挙動のみ定義。セッションへのスナップショット方式は内部実装 | 仕様 §9 Q9、ADR-0012 |

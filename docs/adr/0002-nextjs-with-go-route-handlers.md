@@ -37,10 +37,10 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 * `route.go` を App Router の任意の位置に置く。Turbopack がネイティブ実行ファイルにコンパイルし、そのルートパスで配信する(残りは TypeScript のまま)。
 * 例: `app/api/hello/route.go`(`package route`、`func GET(w http.ResponseWriter, r *http.Request)`)が `GET /api/hello` を処理する。編集時は自動再コンパイルされる。
 
-### 要確認(ブログに記載がなく、推測しない)
+### 確認事項と結果(ブログに記載がなかった点)
 
-* POST/PUT/DELETE、動的ルート(`{id}`)、リクエストボディ/ヘッダーの扱い
-* 環境変数(API キー)の受け渡し、依存モジュール(go.mod)の扱い
+* POST/PUT/DELETE、動的ルート(`{id}`)、リクエストボディ/ヘッダーの扱い(**実装で確認済み**: キャッチオール `app/api/[[...path]]/route.go` から `internal/api` のルート表で振り分け、`r.PathValue` でパスパラメータを取る)
+* 環境変数(API キー)の受け渡し、依存モジュール(go.mod)の扱い(**実装で確認済み**: 環境変数は Go から読み、依存は `go.mod` で管理)
 * ストリーミング応答、WebSocket、長時間接続の可否(**2026-12-05 確認**: ストリーミングは `http.Flusher` で可。**WebSocket upgrade は非対応**。Next.js 16.5 同梱の `route.go` ドキュメント「Build and Runtime Limitations」に記載。このため Live API のプロキシだけ TypeScript の Route Handler にする。[ADR-0005](0005-live-api-connection-and-auth.md) の更新を参照)
 * 本番ビルドと、デプロイ先 **Vercel**([ADR-0010](0010-infrastructure-vercel-marketplace-db-r2.md))での動作、非対応環境
 * experimental 機能の安定化方針・破壊的変更
@@ -50,7 +50,7 @@ Chosen option: "Next.js 16.5 + Go Route Handlers", because オーナー指定で
 * Good, because 単一リポジトリで UI と API を管理できる
 * Good, because Go の型安全性・実行速度を使える
 * Bad, because experimental で仕様が変わる可能性がある
-* Bad, because 上記「要確認」が未解決のうちは設計が仮置きになる
+* Bad, because Go Route Handler は experimental のため、Next.js の更新で仕様が変わり得る(Vercel 本番での実行は確認済み)
 
 ### Confirmation
 

@@ -11,7 +11,7 @@ Vercel OIDC トークン
 
 実装は `internal/external/gcpauth`。Vercel の OIDC トークンはリクエストヘッダー `x-vercel-oidc-token`(なければ `VERCEL_OIDC_TOKEN_FILE` → `VERCEL_OIDC_TOKEN`)から読む。
 
-> **検証状況**: gcloud のコマンドと Vercel の Issuer / Audience / `sub` の形式は公式ドキュメントに基づくが、**実環境では未検証**。差異があれば Vercel の [GCP 連携ガイド](https://vercel.com/docs/security/secure-backend-access/oidc/gcp)を正とし、この文書を直す。
+> **検証状況**: gcloud のコマンドと Vercel の Issuer / Audience / `sub` の形式は公式ドキュメントに基づくが、実環境での動作はオーナーが確認済み。差異があれば Vercel の [GCP 連携ガイド](https://vercel.com/docs/security/secure-backend-access/oidc/gcp)を正とし、この文書を直す。
 
 ## 0. 前提
 
@@ -145,7 +145,7 @@ curl -s https://sts.googleapis.com/v1/token \
 | STS が `attribute condition` 違反 | `--attribute-condition` のプロジェクト名・環境名が違う(`environment` は `production` / `preview` / `development`) |
 | `generateAccessToken` が 403 | §4 の `roles/iam.workloadIdentityUser` の `--member`(番号・Pool ID・プロジェクト名)の誤り。`iamcredentials.googleapis.com` が無効 |
 | Vertex AI が 403 | サービスアカウントに `roles/aiplatform.user` が無い。`aiplatform.googleapis.com` が無効。請求先が未設定 |
-| 評価生成・セッション作成が 502 | `GCP_*` の未設定、または Go Route Handler がヘッダー `x-vercel-oidc-token` を受け取れていない(未検証事項。deploy.md §3.4) |
+| 評価生成・セッション作成が 502 | `GCP_*` の未設定、または Go Route Handler がヘッダー `x-vercel-oidc-token` を受け取れていない(deploy.md §3.4) |
 | ローカルで 502 | `VERCEL_OIDC_TOKEN` の期限切れ。`vercel env pull` をやり直す |
 
 ## 8. 後片付け・失効

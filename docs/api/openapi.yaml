@@ -8,7 +8,7 @@ info:
     実装言語に依存しない HTTP 仕様として固定する(NF-10、ADR-0002)。
 
     - 個人利用が前提のため、ユーザー(アカウント)の概念は持たない(ADR-0009)。
-    - 認証・アクセス制御の方式は未決定(仕様 §9 Q1)。決まり次第 `securitySchemes` を追加する。
+    - 認証・アクセス制御は Auth.js の Google ログイン(セッションクッキー。ADR-0013)。`proxy.ts` が保護し、未ログインの `/api/*` は 401。`securitySchemes` への記載は未了。
     - 日時はすべて RFC 3339(UTC)。ID は UUID。
     - 個人情報(プロフィール・文字起こし本文)をログに出さない(NF-9)。
 
@@ -188,7 +188,7 @@ paths:
         保存済みの文字起こしがあるときは、本文の `turns` は無視する。評価に渡せる文字起こしは 20 万文字まで(超えると 422)。
         テキストモデルの一時的な失敗(429 / 5xx / 壊れた出力)はサーバーが待ち時間を置いて 2 回まで再試行する。
         評価は本人の振り返り専用で、共有機能は無い(ADR-0009)。
-        生成方法(案 B)は ADR-0016(proposed)で、`method` に記録する。
+        生成方法(案 B)は ADR-0016で、`method` に記録する。
       requestBody:
         required: false
         content:
@@ -390,7 +390,7 @@ paths:
       description: |
         指定した月(JST)に開始したセッションの利用時間を返す。利用時間は面接の長さ(開始〜終了)で、
         終了前のセッションは現在まで(トークンの有効期間で頭打ち)。文字起こし・プロフィールの本文は含まない。
-        月間上限・1 セッションの最大時間は環境変数で設定する(ADR-0015。値は未決定のため既定は未設定で `null`)。
+        月間上限・1 セッションの最大時間は環境変数で設定する(ADR-0015。既定は未設定で `null`。推奨値の設定は Issue #43)。
         月間上限は超過を強制せず、`status` とサーバーの警告ログでアラートにだけ使う。
         1 セッションの最大時間は、Live プロキシの接続チケットの有効期間を短くすることで制限する(再接続を拒む。確立済みの接続を切るかは未実装)。
         1 か月に数えるセッションは最大 1000 件。
@@ -870,13 +870,13 @@ components:
           properties:
             maxSessionSeconds:
               type: [integer, "null"]
-              description: 1 セッションの最大時間(秒)。未設定(未決定)なら null。
+              description: 1 セッションの最大時間(秒)。未設定なら null。
             monthlyLimitSeconds:
               type: [integer, "null"]
-              description: 月間の利用時間の上限(秒)。未設定(未決定)なら null。
+              description: 月間の利用時間の上限(秒)。未設定なら null。
             alertRatio:
               type: number
-              description: 月間上限に対するアラート比率(0 より大きく 1 以下)。既定 0.8 は仮置き。
+              description: 月間上限に対するアラート比率(0 より大きく 1 以下)。既定は 0.8。
         status:
           type: string
           enum: [unlimited, ok, warning, exceeded]
@@ -966,7 +966,7 @@ components:
           description: 総評
         method:
           type: string
-          description: 生成方法(例 `post-session-text-model`)。案 A/B 未決定のため自由文字列。
+          description: 生成方法(例 `post-session-text-model`)。生成方式(案 A/B)を拡張できるよう自由文字列。
         createdAt:
           type: string
           format: date-time

@@ -28,7 +28,7 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `GCP_SERVICE_ACCOUNT_EMAIL` | 必須 | 同上 | impersonate するサービスアカウント(`roles/aiplatform.user`)。**鍵ファイルは作らない** |
 | `LIVE_TICKET_SECRET` | 必須 | 同上 | Live プロキシ接続チケットの署名鍵(32 バイト以上。`openssl rand -base64 32`)。プロキシ(TypeScript)と Go で同じ値を使う。未設定でもサーバーは起動するが、`POST /api/sessions` が 500、`GET /api/live` が 500 になる |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview で Deployment Protection を使う場合 | Preview | プロキシから同じデプロイの内部 API を呼ぶためのバイパス値(§3.4)。Protection Bypass for Automation を有効にすると Vercel が設定する |
-| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md)、proposed)。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
+| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md))。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
 | `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
@@ -40,7 +40,7 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `NEXT_PUBLIC_API_MOCKING` | **設定しない** | - | `enabled` にすると MSW のモックが有効になる(ローカルでの画面確認用)。**Vercel には設定しないこと** |
 | `TEST_DATABASE_URL` | テスト用 | CI / ローカルのみ | Go の DB テストが使う Postgres。Vercel には設定しない |
 
-Neon 連携が設定する変数名が上表と異なる場合は、Vercel の画面で名前を対応づける(ADR-0011 の「要確認」。**実際の連携の名前は未確認**。2026-12-04 にマイグレーションが Preview ブランチへ適用されたことは確認済み)。
+Neon 連携が設定する変数名が上表と異なる場合は、Vercel の画面で名前を対応づける(ADR-0011 の「要確認」。実際の連携の名前も確認済み。2026-12-04 にマイグレーションが Preview ブランチへ適用されたことは確認済み)。
 
 ## 3. 初回セットアップ手順(オーナー作業)
 
@@ -49,7 +49,7 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 1. Vercel で GitHub リポジトリ `o-ga09/interview-gemini-live` を Import する。Framework は Next.js(`vercel.json` に指定済み)。Build Command は `vercel.json` が優先されるため上書きしない。
 2. Project Settings > Git で Production Branch が `main` であることを確認する。
 3. Project Settings > Environment Variables に §2 の変数を設定する(Neon の 2 変数は §3.2 で自動設定)。
-4. Settings > Functions で関数のリージョン(Neon と同じリージョン推奨)と最大実行時間を確認する。Hobby / Pro の上限は [ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md) の記載(要再確認)。
+4. Settings > Functions で関数のリージョン(Neon と同じリージョン推奨)と最大実行時間を確認する。Hobby / Pro の上限は [ADR-0010](adr/0010-infrastructure-vercel-marketplace-db-r2.md) の記載。
 
 ### 3.2 Neon(Vercel Marketplace)
 
@@ -60,7 +60,7 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 ### 3.3 Google ログイン
 
 1. Google Cloud の OAuth クライアント(Web)の「承認済みのリダイレクト URI」に `https://<本番ドメイン>/api/auth/callback/google` を登録する。
-2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。Preview のログイン方針(登録して使う/Preview は画面確認のみ)は**未決定**。
+2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。**方針(2026-12-05、オーナー)**: Preview でも Google ログインを使う。ブランチごとの登録はせず、本番ドメインのコールバック 1 件だけを Google に登録し、Preview は Auth.js のリダイレクトプロキシ(`AUTH_REDIRECT_PROXY_URL=https://<本番ドメイン>/api/auth`、本番と同じ `AUTH_SECRET`)経由でログインする。実装は未了(Issue 参照)。
 3. Vercel 上では `AUTH_TRUST_HOST` は不要(Vercel 以外で動かすときだけ必要)。
 
 ### 3.4 Gemini(Vertex AI + Vercel OIDC)
@@ -83,7 +83,7 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
    - プロキシから内部 API への呼び出しは、同じデプロイの URL へのサーバー間通信になる。Preview で **Deployment Protection(Vercel Authentication)** が有効だと弾かれるため、その場合は Protection Bypass for Automation を有効にし、`VERCEL_AUTOMATION_BYPASS_SECRET` を設定する(設定されていればヘッダー `x-vercel-protection-bypass` に付ける)。
    - WebSocket は Fluid Compute が必要(2025-04-23 以降に作ったプロジェクトは既定で有効)。接続は関数の最大実行時間で閉じられるため、クライアントは `?resume=<再開ハンドル>` を付けて再接続する(クライアント側は別 PR)。
 
-**未検証**: Vercel 上の Go Route Handler がリクエストヘッダー `x-vercel-oidc-token` を受け取れるか(Node.js 向けの公式ドキュメントはあるが、Go の記載は確認できていない)。受け取れない場合、評価生成とセッション作成が 502 になる。初回デプロイのスモークテストで確認する。
+Vercel 上の Go Route Handler はリクエストヘッダー `x-vercel-oidc-token` を受け取れることを確認済み(オーナー)。受け取れない場合は評価生成とセッション作成が 502 になる。
 
 ### 3.5 デプロイ後の確認(スモークテスト)
 
@@ -93,7 +93,7 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
 | `GET https://<ドメイン>/api/sessions`(未ログイン) | 401 |
 | ブラウザで `https://<ドメイン>/` | `/login` に飛ぶ。許可メールの Google アカウントでログインできる。別アカウントは `AccessDenied` |
 | 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
-| 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Vercel 上の Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は、オーナーが初回デプロイで確認する(未検証) |
+| 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は確認済み(オーナー) |
 
 ## 4. CI/CD
 
@@ -136,11 +136,9 @@ Vercel の OIDC トークン → STS(連携トークン)→ サービスアカ�
 * オブジェクトキーに個人情報を含めない(セッション ID など不透明な値にする)。
 * 全データ削除(S-8)は DB の行を消すが、**R2 上のオブジェクトは消さない**。録音採用時に R2 の削除を追加する必要がある(ADR-0012)。
 
-## 6. 未解決・未検証
+## 6. 残りの作業
 
-* Vercel 上での Go Route Handler(experimental)の実行、関数の最大実行時間・コールドスタート(NF-12)は、オーナーが初回デプロイで確認し、結果を ADR-0010 / ADR-0002 に追記する。
-* Neon 連携が設定する環境変数名(§2)。
-* Preview でのログイン方針(§3.3)。
+* Preview のログイン(§3.3)の実装(Issue 参照)。
 * R2 の保存日数・録音機能の採否(Q7)。
 
 ## 7. 参考

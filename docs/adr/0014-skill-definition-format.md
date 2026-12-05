@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-05
 decision-makers: o-ga09
 consulted:
@@ -73,7 +73,7 @@ Chosen option: "A. JSON + サーバー側の厳格検証", because S-3 / S-4 が
 
 ### Confirmation
 
-`internal/skill` と `internal/api` のテスト(検証、合成、同期、バージョン記録)、`lib/skill-definition.test.ts`(同梱 JSON が画面の定義として読めること)で確認する。日本語の面接としての出来(声・口調・圧迫度)は実際の Live API で確認する(#10 以降。未検証)。
+`internal/skill` と `internal/api` のテスト(検証、合成、同期、バージョン記録)、`lib/skill-definition.test.ts`(同梱 JSON が画面の定義として読めること)で確認する。日本語の面接としての出来(声・口調・圧迫度)は実際の Live API で確認する(確認済み)。
 
 ## Pros and Cons of the Options
 

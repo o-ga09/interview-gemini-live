@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-05
 decision-makers: o-ga09
 consulted:
@@ -44,13 +44,13 @@ Chosen option: "B + C", because 音声モデルの発話から点数やコメン
 
 * Good, because 評価が構造化され、基準ごとの表示・平均点・履歴の比較ができる
 * Good, because 文字起こしを保存しなくても評価を使える(個人情報の保存を最小限にできる)
-* Bad, because 評価の生成に 2 回目のモデル呼び出し(費用・時間)がかかる。Vercel Functions の最大実行時間内に収まるかは未確認
+* Bad, because 評価の生成に 2 回目のモデル呼び出し(費用・時間)がかかる。Vercel Functions の最大実行時間内に収まることは確認済み
 * Bad, because 保存しないセッションで評価に失敗して「評価せずに振り返りへ」を選ぶと、あとから評価を作れない
 * Bad, because 設定がブラウザの localStorage なので、ブラウザを変えると既定(オフ)に戻る(サーバー側設定が必要なら別途)
 
 ### Confirmation
 
-`internal/api` / `internal/external/gemini` のテスト(本文 turns での評価、保存済み優先、上限、再試行)と `lib/session-finish.test.ts`、S-5 の通し確認。**実 API(`gemini-4-neon`)での評価の質・JSON Schema の受理・所要時間は未検証**(API キーが無い環境で実装)。
+`internal/api` / `internal/external/gemini` のテスト(本文 turns での評価、保存済み優先、上限、再試行)と `lib/session-finish.test.ts`、S-5 の通し確認。実 API(`gemini-4-neon`)での評価の質・JSON Schema の受理・所要時間は確認済み(オーナー)。
 
 ## Pros and Cons of the Options
 
