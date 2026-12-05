@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { MicIcon, PlusIcon } from "@/components/ui/icons";
+import type { UserDisplay } from "@/lib/auth/user-display";
 import { SideNavItem, type SideNavItemProps } from "./side-nav-item";
+import { UserBadge } from "./user-badge";
 
 export type AppSidebarProps = {
   brandName: string;
@@ -9,11 +11,20 @@ export type AppSidebarProps = {
   /** 主要 CTA(例: 「新しい練習を始める」) */
   cta: { href: string; label: string };
   items: ReadonlyArray<SideNavItemProps>;
+  /** ログイン中のユーザー */
+  user: UserDisplay;
   footnote?: ReactNode;
 };
 
 /** 全画面共通のサイドメニュー(練習画面を除く)。 */
-export function AppSidebar({ brandName, brandTagline, cta, items, footnote }: AppSidebarProps) {
+export function AppSidebar({
+  brandName,
+  brandTagline,
+  cta,
+  items,
+  user,
+  footnote,
+}: AppSidebarProps) {
   return (
     <nav
       aria-label="メインメニュー"
@@ -49,7 +60,10 @@ export function AppSidebar({ brandName, brandTagline, cta, items, footnote }: Ap
         ))}
       </ul>
 
-      {footnote ? <p className="mt-auto px-2 text-xs text-main-body-lighter">{footnote}</p> : null}
+      <div className="mt-auto flex flex-col gap-4">
+        <UserBadge user={user} />
+        {footnote ? <p className="px-2 text-xs text-main-body-lighter">{footnote}</p> : null}
+      </div>
     </nav>
   );
 }
