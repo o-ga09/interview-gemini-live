@@ -71,9 +71,11 @@ API キーは使わない。Vercel が発行する OIDC トークンを Workload
 Vercel の OIDC トークン → STS(連携トークン)→ サービスアカウントを impersonate → Vertex AI 用アクセストークン(約 1 時間、メモリにキャッシュ)
 ```
 
+**作成手順は [wif-setup.md](wif-setup.md)(gcloud コマンド・Vercel の環境変数・動作確認・トラブルシューティング)。** 概要:
+
 1. **請求先を設定した** GCP プロジェクトで Vertex AI API・IAM Service Account Credentials API・Security Token Service API を有効にする(理由は [仕様 §7](requirements/03-specification.md))。
 2. サービスアカウントを作り `roles/aiplatform.user` を付ける。**鍵(JSON)は作らない**。
-3. Workload Identity Pool と OIDC Provider を作り、Vercel を信頼させる。Issuer・Audience・属性条件は Vercel の [GCP 連携ガイド](https://vercel.com/docs/security/secure-backend-access/oidc/gcp)に従い、条件で **この Vercel プロジェクトの Production / Preview に限定**する。
+3. Workload Identity Pool と OIDC Provider を作り、Vercel を信頼させる。条件で **この Vercel プロジェクトの Production / Preview に限定**する。
 4. サービスアカウントに、その Pool の主体へ `roles/iam.workloadIdentityUser` を付ける(impersonate を許す)。
 5. §2 の `GCP_*` を Vercel の環境変数に設定する。ローカルでは `vercel env pull` した `VERCEL_OIDC_TOKEN`(約 12 時間で失効)が使われる。
 6. Live API への接続は、ブラウザ ⇔ 自前の WebSocket プロキシ(`GET /api/live`、`app/api/live/route.ts`)⇔ Vertex AI の Live API で行う。ブラウザへ渡すのは署名付きの接続チケット(`LIVE_TICKET_SECRET` で署名)だけで、システムインストラクションと Google のトークンは渡さない。Go Route Handler は WebSocket を扱えないため、プロキシは TypeScript の Route Handler で実装している。
