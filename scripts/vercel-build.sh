@@ -29,9 +29,15 @@ fi
 
 go version
 
-# マイグレーションを適用する(Production / Preview 共通)。接続先は DATABASE_URL_UNPOOLED(direct)。
-# 失敗するとビルドが止まり、スキーマが古いままコードがデプロイされるのを防ぐ。
-echo "Applying DB migrations"
-go run ./cmd/migrate
+# マイグレーションは Production のみ適用する。接続先は DATABASE_URL_UNPOOLED(direct)。
+# Preview には DB を接続しない(Neon は Production 環境のみ許可。Free プランのブランチ上限回避)ため、
+# Production 以外ではスキップする。Production で失敗するとビルドが止まり、
+# スキーマが古いままコードがデプロイされるのを防ぐ。
+if [ "${VERCEL_ENV:-}" = "production" ]; then
+  echo "Applying DB migrations"
+  go run ./cmd/migrate
+else
+  echo "Skipping DB migrations (VERCEL_ENV=${VERCEL_ENV:-unset})"
+fi
 
 exec pnpm run build

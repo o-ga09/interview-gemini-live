@@ -81,33 +81,8 @@ func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
 	return &env{h: nextRoutes(srv), st: st, gemini: gm, ticket: ticket, standard: std, srv: srv}
 }
 
-// nextRoutes は Next.js のファイルベースルーティング(app/api/**/route.go)を ServeMux で再現する。
-// 各ルートはハンドラ(s.Xxx)を srv.Serve に直接渡すだけで、パスパラメータは r.PathValue で渡る。
-func nextRoutes(srv *api.Server) http.Handler {
-	mux := http.NewServeMux()
-	for pattern, h := range map[string]api.Handler{
-		"POST /api/sessions":                 (*api.Server).CreateSession,
-		"POST /api/internal/live-setup":      (*api.Server).LiveSetup,
-		"GET /api/sessions":                  (*api.Server).ListSessions,
-		"GET /api/sessions/{id}":             (*api.Server).GetSession,
-		"DELETE /api/sessions/{id}":          (*api.Server).DeleteSession,
-		"POST /api/sessions/{id}/transcript": (*api.Server).SaveTranscript,
-		"POST /api/sessions/{id}/evaluation": (*api.Server).CreateEvaluation,
-		"GET /api/profile":                   (*api.Server).GetProfile,
-		"PUT /api/profile":                   (*api.Server).PutProfile,
-		"DELETE /api/profile":                (*api.Server).DeleteProfile,
-		"GET /api/skills":                    (*api.Server).ListSkills,
-		"POST /api/skills":                   (*api.Server).CreateSkill,
-		"GET /api/skills/{id}":               (*api.Server).GetSkill,
-		"PUT /api/skills/{id}":               (*api.Server).UpdateSkill,
-		"DELETE /api/skills/{id}":            (*api.Server).DeleteSkill,
-		"DELETE /api/data":                   (*api.Server).DeleteAllData,
-		"GET /api/usage":                     (*api.Server).GetUsage,
-	} {
-		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { srv.Serve(w, r, h) })
-	}
-	return mux
-}
+// nextRoutes は Next.js のキャッチオール(app/api/[[...path]]/route.go)と同じルート表で API を組み立てる。
+func nextRoutes(srv *api.Server) http.Handler { return api.NewMux(srv.Serve) }
 
 func (e *env) do(t *testing.T, method, path string, body any) (int, map[string]any) {
 	t.Helper()
