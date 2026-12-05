@@ -33,7 +33,7 @@
     outline: 2px solid var(--c-primary);
     outline-offset: 2px;
   }
-  :root[data-theme="dark"] :focus-visible {
+  [data-theme="dark"] :focus-visible {
     outline-color: var(--c-primary-ink);
   }
   @media (prefers-color-scheme: dark) {
