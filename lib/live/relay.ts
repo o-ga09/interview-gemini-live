@@ -53,14 +53,24 @@ export type RelayOptions = {
  * - ブラウザ発の `setup` は捨てる(sanitizeClientFrame)
  * - 上流のフレームは、バイナリ(JSON)でもテキストに直してブラウザへ送る(ブラウザ側で Blob を扱わなくてよい)
  * - どちらかが閉じたら、もう一方も閉じる(理由の文字列は伝えない)
+ * - 返す Promise は両方が閉じたときに解決する(呼び出し側が接続の間、関数を生かしておくために待つ)
  */
-export function relay({ client, upstream, setupMessage, log = () => {} }: RelayOptions): void {
+export function relay({
+  client,
+  upstream,
+  setupMessage,
+  log = () => {},
+}: RelayOptions): Promise<void> {
   const startedAt = Date.now();
   let upstreamFrames = 0;
   let setupComplete = false;
   const pending: string[] = [];
   let upstreamOpen = false;
   let closed = false;
+  let finish: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
 
   const closeBoth = (code: number) => {
     if (closed) return;
@@ -73,6 +83,7 @@ export function relay({ client, upstream, setupMessage, log = () => {} }: RelayO
         // すでに閉じている
       }
     }
+    finish();
   };
 
   const toUpstream = (text: string) => {
@@ -134,4 +145,6 @@ export function relay({ client, upstream, setupMessage, log = () => {} }: RelayO
     });
     closeBoth(CLOSE_INTERNAL_ERROR);
   });
+
+  return done;
 }

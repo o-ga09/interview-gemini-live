@@ -222,3 +222,27 @@ describe("relay の診断ログ", () => {
     expect(reason.length).toBeLessThanOrEqual(201);
   });
 });
+
+describe("relay の完了", () => {
+  it("返す Promise は、どちらかが閉じて両方を閉じたときに解決する(呼び出し側が関数を生かしておける)", async () => {
+    const client = new FakeSocket();
+    const upstream = new FakeSocket();
+    client.readyState = 1;
+    let settled = false;
+    const done = relay({
+      client: client as unknown as SocketLike,
+      upstream: upstream as unknown as SocketLike,
+      setupMessage: "{}",
+    }).then(() => {
+      settled = true;
+    });
+    upstream.open();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    upstream.emit("close", 1000, Buffer.from(""));
+    await done;
+    expect(settled).toBe(true);
+    expect(client.closedWith).toEqual([1000]);
+  });
+});

@@ -36,6 +36,15 @@ const ERRORS = {
   },
 } as const;
 
+/** 接続先のホスト名だけ(ログ用。パス・クエリ・トークンは含めない) */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "invalid-url";
+  }
+}
+
 function errorResponse(status: keyof typeof ERRORS): Response {
   return Response.json(ERRORS[status], { status, headers: { "cache-control": "no-store" } });
 }
@@ -63,16 +72,39 @@ export async function GET(request: Request): Promise<Response> {
     return errorResponse(status);
   }
 
+  log("live setup ok", { resume: params.resumeHandle !== null });
   const setupMessage = JSON.stringify(withResumeHandle(live.setup, params.resumeHandle));
-  return upgradeWebSocket(
-    (client) => {
-      log("live client upgraded", { resume: params.resumeHandle !== null });
-      const upstream = new WebSocket(live.url, {
-        headers: { Authorization: `Bearer ${live.accessToken}` },
-        maxPayload: MAX_PAYLOAD_BYTES * 8,
-      });
-      relay({ client, upstream, setupMessage, log });
-    },
-    { maxPayload: MAX_PAYLOAD_BYTES },
-  );
+  const upstreamHost = hostOf(live.url);
+  try {
+    return await upgradeWebSocket(
+      async (client) => {
+        log("live handler reached", {
+          upstream_host: upstreamHost,
+          resume: params.resumeHandle !== null,
+        });
+        let upstream: WebSocket;
+        try {
+          upstream = new WebSocket(live.url, {
+            headers: { Authorization: `Bearer ${live.accessToken}` },
+            maxPayload: MAX_PAYLOAD_BYTES * 8,
+          });
+        } catch (err) {
+          log("live upstream dial failed", { error: safeText(err), upstream_host: upstreamHost });
+          client.close(1011);
+          return;
+        }
+        // 接続の間は関数を生かしておく(ハンドラが戻ると関数が終わり、ソケットが閉じる恐れがあるため)
+        await relay({ client, upstream, setupMessage, log });
+        log("live relay finished");
+      },
+      { maxPayload: MAX_PAYLOAD_BYTES },
+    );
+  } catch (err) {
+    // このランタイムが WebSocket の upgrade に対応していない、upgrade 前に切れた、ハンドラが例外を投げた、など
+    log("live upgrade failed", {
+      error: safeText(err),
+      error_name: err instanceof Error ? err.name : "",
+    });
+    return errorResponse(500);
+  }
 }
