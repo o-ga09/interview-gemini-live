@@ -257,3 +257,41 @@ func TestVertex_Evaluate_RetryStopsOnCancel(t *testing.T) {
 		t.Errorf("calls = %d, want 1", n)
 	}
 }
+
+// 失敗時のエラー文字列にアクセストークン・接続先 URL・応答本文を含めない(ログにそのまま出るため)。
+func TestVertex_Errors_NeverContainSecretsOrURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("secret body access-token-xyz"))
+	}))
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close()
+	t.Cleanup(srv.Close)
+
+	for _, tc := range []struct {
+		name string
+		url  string
+		run  func(c *gemini.Vertex) error
+	}{
+		{"Evaluate 5xx", srv.URL, func(c *gemini.Vertex) error { _, err := c.Evaluate(t.Context(), evalInput()); return err }},
+		{"Evaluate 通信失敗", closedURL, func(c *gemini.Vertex) error { _, err := c.Evaluate(t.Context(), evalInput()); return err }},
+		{"PrepareLive トークン取得失敗", srv.URL, func(c *gemini.Vertex) error {
+			_, err := gemini.NewVertex(gemini.VertexConfig{ProjectID: "p"}, failingToken(errors.New("gcp auth error: iam status 403")), srv.URL, nil).PrepareLive(t.Context(), gemini.LiveInput{Model: "m"})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := gemini.NewVertex(gemini.VertexConfig{ProjectID: "p"}, fixedToken("access-token-xyz"), tc.url, nil).WithRetryDelays()
+			err := tc.run(c)
+			if !errors.Is(err, gemini.ErrUpstream) {
+				t.Fatalf("want ErrUpstream, got %v", err)
+			}
+			for _, s := range []string{"access-token-xyz", "secret body", "127.0.0.1", "http://", "https://"} {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("leaked %q in %q", s, err)
+				}
+			}
+		})
+	}
+}

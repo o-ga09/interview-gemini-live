@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -235,10 +236,64 @@ func (s *Source) do(req *http.Request, what string, out any) error {
 		return fmt.Errorf("%w: %s read response", ErrAuth, what)
 	}
 	if resp.StatusCode/100 != 2 {
+		if d := googleErrorDetail(data); d != "" {
+			return fmt.Errorf("%w: %s status %d: %s", ErrAuth, what, resp.StatusCode, d)
+		}
 		return fmt.Errorf("%w: %s status %d", ErrAuth, what, resp.StatusCode)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("%w: %s decode response", ErrAuth, what)
 	}
 	return nil
+}
+
+// maxErrorDetail はログに出す Google のエラー詳細の最大文字数(rune)。
+const maxErrorDetail = 300
+
+// secretLike はエラー詳細に万一混ざっても出さない値(JWT・Google のアクセストークン・Bearer)。
+var secretLike = regexp.MustCompile(`eyJ[\w-]+\.[\w-]+\.[\w-]*|ya29\.[\w.-]+|(?i:bearer)\s+\S+`)
+
+// googleErrorDetail は Google の非 2xx 応答の本文から、原因の調査に要る項目だけを取り出す。
+//   - IAM Credentials など(Google API): error.status / error.message / error.details[].reason
+//   - STS(RFC 6749): error / error_description
+//
+// 本文全体は返さない。解釈できなければ空文字。結果は長さを制限し、トークンらしき値を伏せる。
+func googleErrorDetail(body []byte) string {
+	var res struct {
+		Error json.RawMessage `json:"error"`
+		Desc  string          `json:"error_description"`
+	}
+	if json.Unmarshal(body, &res) != nil || len(res.Error) == 0 {
+		return ""
+	}
+	var parts []string
+	var code string
+	if json.Unmarshal(res.Error, &code) == nil { // STS: "error": "invalid_target"
+		parts = append(parts, code, res.Desc)
+	} else {
+		var e struct {
+			Status  string `json:"status"`
+			Message string `json:"message"`
+			Details []struct {
+				Reason string `json:"reason"`
+			} `json:"details"`
+		}
+		if json.Unmarshal(res.Error, &e) != nil {
+			return ""
+		}
+		parts = append(parts, e.Status, e.Message)
+		for _, d := range e.Details {
+			if d.Reason != "" {
+				parts = append(parts, "reason="+d.Reason)
+				break
+			}
+		}
+	}
+	parts = slices.DeleteFunc(parts, func(s string) bool { return strings.TrimSpace(s) == "" })
+	out := strings.Join(strings.Fields(strings.Join(parts, ": ")), " ")
+	out = secretLike.ReplaceAllString(out, "[redacted]")
+	if r := []rune(out); len(r) > maxErrorDetail {
+		out = string(r[:maxErrorDetail]) + "…"
+	}
+	return out
 }
