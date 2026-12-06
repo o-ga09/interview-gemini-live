@@ -23,6 +23,8 @@ var routes = map[string]Handler{
 	"DELETE /api/profile":                (*Server).DeleteProfile,
 	"GET /api/skills":                    (*Server).ListSkills,
 	"POST /api/skills":                   (*Server).CreateSkill,
+	"GET /api/skills/export":             (*Server).ExportSkills,
+	"POST /api/skills/import":            (*Server).ImportSkills,
 	"GET /api/skills/{id}":               (*Server).GetSkill,
 	"PUT /api/skills/{id}":               (*Server).UpdateSkill,
 	"DELETE /api/skills/{id}":            (*Server).DeleteSkill,

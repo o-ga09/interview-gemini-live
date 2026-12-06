@@ -6,12 +6,14 @@ import type {
   CreateSessionResponse,
   CreateSkillRequest,
   Evaluation,
+  ImportSkillsResult,
   Profile,
   ProfileInput,
   SaveTranscriptRequest,
   Session,
   SessionDetail,
   SessionList,
+  SkillExport,
   Skill,
   UpdateSkillRequest,
   Usage,
@@ -80,6 +82,8 @@ export const api = {
     update: (id: string, input: UpdateSkillRequest) =>
       request<Skill>("PUT", `/api/skills/${id}`, input),
     remove: (id: string) => request<void>("DELETE", `/api/skills/${id}`),
+    export: () => request<SkillExport>("GET", "/api/skills/export"),
+    import: (file: SkillExport) => request<ImportSkillsResult>("POST", "/api/skills/import", file),
   },
   sessions: {
     list: (limit = 100) => request<SessionList>("GET", `/api/sessions?limit=${limit}`),

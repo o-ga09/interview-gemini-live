@@ -288,6 +288,66 @@ export const handlers = [
     return HttpResponse.json(skill, { status: 201 });
   }),
 
+  // F-13: 自作スキルのエクスポート/インポート(:id より先に登録する)
+  http.get("*/api/skills/export", () => {
+    const latest = new Map<string, Json>();
+    for (const s of state.skills) {
+      const cur = latest.get(s.slug as string);
+      if (!cur || (s.version as number) > (cur.version as number)) latest.set(s.slug as string, s);
+    }
+    const skills = [...latest.values()]
+      .filter((s) => s.kind === "custom")
+      .map((s) => ({ slug: s.slug, name: s.name, body: s.body }));
+    return HttpResponse.json({ format: "interview-skills", version: 1, exportedAt: now(), skills });
+  }),
+
+  http.post("*/api/skills/import", async ({ request }) => {
+    const body = await readJson(request);
+    if (
+      !body ||
+      body.format !== "interview-skills" ||
+      body.version !== 1 ||
+      !Array.isArray(body.skills)
+    ) {
+      return fail("invalid_request", "スキルのファイルの形式が正しくありません。");
+    }
+    const result = { created: 0, updated: 0, unchanged: 0, skipped: [] as string[] };
+    for (const item of body.skills as Json[]) {
+      if (
+        typeof item.slug !== "string" ||
+        !SLUG.test(item.slug) ||
+        !isNonEmpty(item.name) ||
+        !isNonEmpty(item.body)
+      ) {
+        return fail("invalid_request", "slug, name, body を正しく指定してください。");
+      }
+    }
+    for (const item of body.skills as Json[]) {
+      const same = state.skills.filter((s) => s.slug === item.slug);
+      const latest = same.sort((a, b) => (b.version as number) - (a.version as number))[0];
+      if (latest?.kind === "standard") {
+        result.skipped.push(item.slug as string);
+        continue;
+      }
+      if (latest && latest.name === item.name && latest.body === item.body) {
+        result.unchanged++;
+        continue;
+      }
+      state.skills.push({
+        id: crypto.randomUUID(),
+        slug: item.slug,
+        version: latest ? (latest.version as number) + 1 : 1,
+        kind: "custom",
+        name: item.name,
+        body: item.body,
+        createdAt: now(),
+      });
+      if (latest) result.updated++;
+      else result.created++;
+    }
+    return HttpResponse.json(result);
+  }),
+
   http.get("*/api/skills/:id", ({ params }) => {
     const skill = state.skills.find((s) => s.id === params.id);
     return skill ? HttpResponse.json(skill) : fail("not_found");

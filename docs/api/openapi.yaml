@@ -320,6 +320,48 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/skills/export:
+    get:
+      tags: [skills]
+      operationId: exportSkills
+      summary: 自作スキルをエクスポートする(F-13)
+      description: |
+        バックアップ・移行用。自作スキルの最新バージョンだけを返す(標準スキルは同梱されているため含めない)。
+        他者への共有は対象外。返した JSON をそのままファイルに保存し、`POST /api/skills/import` で取り込める。
+      responses:
+        "200":
+          description: エクスポート
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillExport"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/skills/import:
+    post:
+      tags: [skills]
+      operationId: importSkills
+      summary: スキルのファイルから自作スキルを取り込む(F-13)
+      description: |
+        全件を検証してから反映する(1 件でも不正なら何も取り込まない)。同じ `slug` の自作スキルは新しいバージョンになり、
+        内容が同じものは何もしない。標準スキルと同じ `slug` は取り込まずに `skipped` に載せる。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillExport"
+      responses:
+        "200":
+          description: 取り込んだ結果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportSkillsResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/skills/{id}:
     parameters:
       - $ref: "#/components/parameters/SkillId"
@@ -761,6 +803,43 @@ components:
           contentMediaType: application/json
           contentSchema:
             $ref: "#/components/schemas/SkillDefinition"
+    SkillExport:
+      type: object
+      required: [format, version, skills]
+      properties:
+        format:
+          type: string
+          enum: [interview-skills]
+        version:
+          type: integer
+          enum: [1]
+        exportedAt:
+          type: string
+          format: date-time
+          description: エクスポートした時刻(取り込みでは使わない)
+        skills:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/CreateSkillRequest"
+    ImportSkillsResult:
+      type: object
+      required: [created, updated, unchanged, skipped]
+      properties:
+        created:
+          type: integer
+          description: 新しく作ったスキルの数
+        updated:
+          type: integer
+          description: 同じ slug の自作スキルに新バージョンを足した数
+        unchanged:
+          type: integer
+          description: 内容が同じで何もしなかった数
+        skipped:
+          type: array
+          description: 標準スキルと同じ slug のため取り込まなかった slug
+          items:
+            type: string
     UpdateSkillRequest:
       type: object
       required: [name, body]
