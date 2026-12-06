@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,6 +33,7 @@ func (e *env) liveSetup(t *testing.T, proxyToken string, body any) (int, map[str
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("POST", "/api/internal/live-setup", strings.NewReader(string(raw)))
+	req.Header.Set("X-Vercel-Id", "hnd1::req-test")
 	req.Header.Set("Content-Type", "application/json")
 	if proxyToken != "" {
 		req.Header.Set("x-live-proxy-token", proxyToken)
@@ -161,17 +163,24 @@ func TestLiveSetup_LogsUpstreamCause(t *testing.T) {
 	proxyToken, _ := e.ticket.ProxyToken()
 	_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
 	e.gemini.PrepareLiveFunc = func(context.Context, gemini.LiveInput) (gemini.LiveConnection, error) {
-		return gemini.LiveConnection{}, errors.Join(gemini.ErrUpstream, errors.New("gcp auth error: sts status 400"))
+		return gemini.LiveConnection{}, errors.Join(gemini.ErrUpstream, errors.New("gcp auth error: iam status 403: PERMISSION_DENIED: denied"))
 	}
 
 	t.Run("502 の原因がログに出て応答には出ない", func(t *testing.T) {
 		status, out, _ := e.liveSetup(t, proxyToken, map[string]any{"ticket": b["token"]})
 		wantError(t, status, out, 502, "upstream_error")
-		if !strings.Contains(logs.String(), "sts status 400") {
-			t.Errorf("cause not logged: %s", logs.String())
+		for _, w := range []string{"iam status 403", "PERMISSION_DENIED", "hnd1::req-test"} {
+			if !strings.Contains(logs.String(), w) {
+				t.Errorf("%q not logged: %s", w, logs.String())
+			}
 		}
-		if msg, _ := out["message"].(string); strings.Contains(msg, "sts") {
-			t.Errorf("detail leaked: %v", out)
+		for _, w := range []string{b["token"].(string), "PERMISSION_DENIED", "iam status"} {
+			if strings.Contains(fmt.Sprint(out), w) {
+				t.Errorf("leaked %q in response: %v", w, out)
+			}
+		}
+		if strings.Contains(logs.String(), b["token"].(string)) {
+			t.Error("ticket leaked in log")
 		}
 	})
 }

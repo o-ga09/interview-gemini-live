@@ -185,3 +185,117 @@ func TestSource_AccessToken_Errors(t *testing.T) {
 		}
 	})
 }
+
+func TestSource_AccessToken_GoogleErrorDetail(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		stage     string // sts | iam
+		body      string
+		want      []string
+		wantNot   []string
+		maxLength int
+	}{
+		{"IAM の status・message・reason だけを出す", "iam",
+			`{"error":{"code":403,"message":"Permission 'iam.serviceAccounts.getAccessToken' denied on resource","status":"PERMISSION_DENIED","details":[{"@type":"x","reason":"IAM_PERMISSION_DENIED","metadata":{"k":"secret-metadata"}}]}}`,
+			[]string{"iam status 403", "PERMISSION_DENIED", "getAccessToken", "reason=IAM_PERMISSION_DENIED"},
+			[]string{"secret-metadata", `"code"`}, 0},
+		{"STS の error・error_description だけを出す", "sts",
+			`{"error":"invalid_target","error_description":"The target service indicated by the \"audience\" parameters is invalid.","extra":"secret-extra"}`,
+			[]string{"sts status 400", "invalid_target", "audience"}, []string{"secret-extra"}, 0},
+		{"トークンらしき値は伏せる", "iam",
+			`{"error":{"status":"UNAUTHENTICATED","message":"bad Bearer ya29.abc-def and eyJhbGciOi.eyJzdWIi.sig token"}}`,
+			[]string{"UNAUTHENTICATED", "[redacted]"}, []string{"ya29.abc", "eyJhbGciOi", "Bearer ya29"}, 0},
+		{"長い message は切り詰める", "iam",
+			`{"error":{"status":"INTERNAL","message":"` + strings.Repeat("あ", 5000) + `"}}`,
+			[]string{"INTERNAL"}, nil, 400},
+		{"JSON でない本文は出さない", "iam", `<html>secret-body</html>`, []string{"iam status 403"}, []string{"secret-body"}, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /sts", func(w http.ResponseWriter, r *http.Request) {
+				if tc.stage == "sts" {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(tc.body))
+					return
+				}
+				_, _ = w.Write([]byte(`{"access_token":"federated-token"}`))
+			})
+			mux.HandleFunc("POST /iam/", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			src := gcpauth.New(testCfg, nil).WithEndpoints(srv.URL+"/sts", srv.URL+"/iam").WithClock(func() time.Time { return now })
+			_, err := src.AccessToken(gcpauth.WithOIDCToken(t.Context(), "jwt-subject"))
+			if !errors.Is(err, gcpauth.ErrAuth) {
+				t.Fatalf("want ErrAuth, got %v", err)
+			}
+			msg := err.Error()
+			for _, w := range tc.want {
+				if !strings.Contains(msg, w) {
+					t.Errorf("missing %q in %q", w, msg)
+				}
+			}
+			for _, w := range tc.wantNot {
+				if strings.Contains(msg, w) {
+					t.Errorf("leaked %q in %q", w, msg)
+				}
+			}
+			if tc.maxLength > 0 && len([]rune(msg)) > tc.maxLength {
+				t.Errorf("too long: %d runes", len([]rune(msg)))
+			}
+		})
+	}
+}
+
+// 失敗の種類によらず、エラー文字列にトークン・OIDC・接続先 URL を含めない。
+func TestSource_AccessToken_ErrorsNeverContainSecrets(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name         string
+		sts, iam     func(w http.ResponseWriter)
+		closedServer bool
+	}{
+		{"STS 非 2xx", func(w http.ResponseWriter) { w.WriteHeader(500); _, _ = w.Write([]byte("federated-token jwt-subject")) }, nil, false},
+		{"IAM 非 2xx", nil, func(w http.ResponseWriter) { w.WriteHeader(403); _, _ = w.Write([]byte("sa-access-token")) }, false},
+		{"IAM が壊れた JSON", nil, func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"accessToken":"sa-access-token"`)) }, false},
+		{"IAM がトークン無し", nil, func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{}`)) }, false},
+		{"通信失敗", nil, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /sts", func(w http.ResponseWriter, r *http.Request) {
+				if tc.sts != nil {
+					tc.sts(w)
+					return
+				}
+				_, _ = w.Write([]byte(`{"access_token":"federated-token"}`))
+			})
+			mux.HandleFunc("POST /iam/", func(w http.ResponseWriter, r *http.Request) {
+				if tc.iam != nil {
+					tc.iam(w)
+				}
+			})
+			srv := httptest.NewServer(mux)
+			base := srv.URL
+			if tc.closedServer {
+				srv.Close()
+			} else {
+				t.Cleanup(srv.Close)
+			}
+			src := gcpauth.New(testCfg, nil).WithEndpoints(base+"/sts", base+"/iam").WithClock(func() time.Time { return now })
+			_, err := src.AccessToken(gcpauth.WithOIDCToken(t.Context(), "jwt-subject"))
+			if err == nil {
+				t.Fatal("want error")
+			}
+			for _, s := range []string{"jwt-subject", "federated-token", "sa-access-token", base, "127.0.0.1", testCfg.ServiceAccountEmail} {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("leaked %q in %q", s, err)
+				}
+			}
+		})
+	}
+}
