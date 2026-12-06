@@ -66,6 +66,11 @@ func defaultServer(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 個人情報列の暗号化(ADR-0012 の A2)。鍵が未設定なら暗号化しない。鍵の値が不正なら起動時に失敗させる。
+	cipher, err := store.CipherFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	g, err := db.Open(ctx, dbCfg)
 	if err != nil {
 		return nil, err
@@ -77,7 +82,7 @@ func defaultServer(ctx context.Context) (*Server, error) {
 		LiveLocation: envOr(envGCPLiveLocation, defaultLiveLocation),
 	}
 	client := gemini.NewVertex(vertex, gcpauth.New(gcpauth.ConfigFromEnv(), nil), "", nil)
-	s := NewServer(store.New(g), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv())
+	s := NewServer(store.New(g, store.WithCipher(cipher)), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv())
 	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。
 	if err := s.SyncStandardSkills(ctx); err != nil {
 		_ = db.Close(g)

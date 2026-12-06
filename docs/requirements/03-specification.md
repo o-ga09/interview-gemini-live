@@ -162,7 +162,7 @@ sequenceDiagram
 | Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
 | Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
 
-DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化は未実装(Issue [#45](https://github.com/o-ga09/interview-gemini-live/issues/45)。§9 Q2)。保存期間は既定 180 日で、過ぎたセッションを日次で自動削除する(Issue [#44](https://github.com/o-ga09/interview-gemini-live/issues/44))。方針案は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)。
+DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列は、`DATA_ENCRYPTION_KEY` を設定すると AES-256-GCM でアプリ側暗号化する(Issue [#45](https://github.com/o-ga09/interview-gemini-live/issues/45)。未設定なら平文。§9 Q2)。保存期間は既定 180 日で、過ぎたセッションを日次で自動削除する(Issue [#44](https://github.com/o-ga09/interview-gemini-live/issues/44))。方針案は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)。
 
 ## 6. スキル機構
 
@@ -229,7 +229,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Neon(Postgres、Vercel Marketplace)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
 
 - Q1.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md))個人利用でも公開 URL になる以上、アクセス制御は必要か。**ユーザーアカウントは作らない**前提での最小構成。
-- Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。保存期間は 180 日・日次の自動削除で決定・実装済み(Issue #44)。暗号化は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ(Issue #45、Could))DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
+- Q2.(対応済み: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。保存期間は 180 日・日次の自動削除で決定・実装済み(Issue #44)。個人情報列の暗号化は A2(AES-256-GCM、鍵は環境変数、任意)で決定・実装済み。[ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)、Issue #45)DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
 - Q3.(案 B で実装済み・ADR-0016)評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
 - Q4.(Go の Vercel 本番での実行は確認済み。POST・動的ルート・環境変数・ストリーミングも実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))関数の最大実行時間・コールドスタートも確認済み(オーナー)。
 - Q5.(解消: 案 B(サーバープロキシ)を 2026-12-05 にオーナーが決定し、実装済み。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))サーバー側録音の要否は Q7 に従う。

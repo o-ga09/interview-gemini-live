@@ -13,7 +13,10 @@ import (
 func (s *Store) FirstProfile(ctx context.Context) (Profile, error) {
 	var p Profile
 	err := s.q(ctx).Order("created_at, id").Take(&p).Error
-	return p, mapErr(err)
+	if err != nil {
+		return p, mapErr(err)
+	}
+	return s.openProfile(p)
 }
 
 // DeleteSkillSlug は slug の全バージョンを削除する。セッションから参照されていれば ErrConflict(何も消えない)。
@@ -36,7 +39,10 @@ func (s *Store) ListSessionsPage(ctx context.Context, limit int, cur *SessionCur
 	}
 	var out []Session
 	err := q.Find(&out).Error
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return s.openSessions(out)
 }
 
 // SaveTranscript は active のセッションを終了状態にし、文字起こしを保存する(1 トランザクション)。
@@ -59,13 +65,21 @@ func (s *Store) SaveTranscript(ctx context.Context, id, status string, endedAt t
 			}
 			return ErrConflict
 		}
-		out = rows[0]
+		opened, err := s.openSession(rows[0])
+		if err != nil {
+			return err
+		}
+		out = opened
 		if len(turns) == 0 {
 			return nil
 		}
 		batch := make([]TranscriptTurn, len(turns))
 		for i, t := range turns {
-			batch[i] = TranscriptTurn{SessionID: id, Seq: t.Seq, Speaker: t.Speaker, Text: t.Text, SpokenAt: t.SpokenAt}
+			text, err := s.cipher.seal(t.Text, aadTurnsText)
+			if err != nil {
+				return err
+			}
+			batch[i] = TranscriptTurn{SessionID: id, Seq: t.Seq, Speaker: t.Speaker, Text: text, SpokenAt: t.SpokenAt}
 		}
 		return mapErr(tx.CreateInBatches(&batch, 500).Error)
 	})
