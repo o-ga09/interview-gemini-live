@@ -214,7 +214,7 @@ describe("skills", () => {
 });
 
 describe("usage", () => {
-  it("月ごとにセッションの利用時間を集計する(上限は未設定)", async () => {
+  it("月ごとにセッションの利用時間を集計する(推奨値の上限つき)", async () => {
     const res = await call("GET", "/api/usage?month=2026-12");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
@@ -223,8 +223,8 @@ describe("usage", () => {
       sessionCount: 1,
       totalSeconds: 900,
       sessions: [{ sessionId: SESSION_COMPLETED.id, status: "completed", durationSeconds: 900 }],
-      limits: { maxSessionSeconds: null, monthlyLimitSeconds: null },
-      status: "unlimited",
+      limits: { maxSessionSeconds: 1800, monthlyLimitSeconds: 18000, alertRatio: 0.8 },
+      status: "ok",
     });
   });
 
