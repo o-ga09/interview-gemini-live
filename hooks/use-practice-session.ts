@@ -184,6 +184,7 @@ export function usePracticeSession({
       // 振り返り画面で録音をすぐ再生できるよう、アップロードを待ってから移動する
       await recordingUpload.current;
       await client.invalidateQueries({ queryKey: queryKeys.recording.all });
+      await client.invalidateQueries({ queryKey: queryKeys.usage.all });
       changePhase("done");
       onFinishedRef.current(id);
     },

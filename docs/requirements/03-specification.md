@@ -216,7 +216,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 | 全データ削除 | S-8 の「すべてのデータを削除」(`DELETE /api/data?confirm=delete-all`)で、プロフィール・自作スキル・セッション(文字起こし・評価・プロフィールのスナップショット・録音メタデータを含む)を 1 トランザクションで削除する。標準スキルは残す。**R2 上の録音オブジェクトは消えない**(録音採用時に R2 の削除を実装する。削除した録音の件数は警告ログに残る)。**Neon のバックアップ・PITR に残るかは未確認** |
 | 利用者 | 本人のみ(個人利用)。他人のデータは扱わない |
 | Google 側の取扱い | 公式の料金ページ上、Gemini 4 Live は「製品改善への利用(Used to improve our products)」が Free tier では **Yes**、Paid tier では **No** と記載。個人情報を送るため **Paid tier(請求先設定済みプロジェクト)のキーだけを `GEMINI_API_KEY` に設定する運用を提案**する([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)、オーナー確認前)。コードからキーの tier は判別できない。保持期間など詳細な規約は未確認 |
-| 利用量・コスト | セッションごとの時間と月間の合計を `GET /api/usage` で把握できる(本文は読まない)。1 セッションの最大時間・月間上限は環境変数(`SESSION_MAX_MINUTES` / `MONTHLY_LIMIT_MINUTES`)で設定でき、既定は未設定(推奨値は [#43](https://github.com/o-ga09/interview-gemini-live/issues/43) で設定)。月間上限は超過を強制せず、状態(`status`)と警告ログでアラートにする。詳細は [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md) |
+| 利用量・コスト | セッションごとの時間と月間の合計を `GET /api/usage` で把握できる(本文は読まない)。1 セッションの最大時間・月間上限は環境変数(`SESSION_MAX_MINUTES` / `MONTHLY_LIMIT_MINUTES`)で設定でき、推奨値は **30 分 / 300 分 / 警告比率 0.8**(未設定なら上限なし)。月間上限は超過を強制せず、状態(`status`)・S-8 の「今月の利用時間」・警告ログでアラートにする。詳細は [ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md) |
 
 ## 8. エラー・制限(Live API 由来)
 
@@ -238,4 +238,4 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 - Q7.(解消: 任意機能として実装済み。Issue #17)録音保存(F-12)を提供するか。**提供する**(S-8 の設定でオンにしたときだけ。既定はオフ)。保存期間は文字起こしと同じ(既定 180 日。`RETENTION_DAYS`)、R2 のバケットは**非公開**、アップロードと再生は**署名付き URL**(アップロード 30 分・再生 1 時間有効)で、音声はサーバーを経由しない。期限切れは日次の定期削除が R2 からも消し、R2 のライフサイクルルールを保険にする(deploy.md §5)。
 - Q8. **Live API 対応モデルの確定**(オーナー指定の `gemini-4-neon` は Live API 非対応と記載。`gemini-4-live` 等への変更でよいか)。日本語品質は初期実装で評価。
 - Q9.(B3 を実装済み: プロフィールを選んでセッションを作ると `sessions.profile_snapshot` に保存し、参照 `profile_id` も持つ。[ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md))プロフィールをセッションに「スナップショット」するか、参照にするか。
-- Q10.(一部対応: 利用時間の把握・上限の設定値化・アラートの下地は実装済み。[ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか(**上限値は未決定**。通知先も未設計)。
+- Q10.(対応済み: 上限は 30 分 / 月 300 分 / 警告比率 0.8 に決定し、S-8 で今月の利用時間と上限を表示する。超過は拒否せず警告のみ。[ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md))Gemini API は Paid tier 前提でよいか(Free tier はデータが製品改善に使われる)。月間コストの上限・アラートをどうするか(通知先は S-8 の表示と Vercel のログ。メール等の通知は行わない)。

@@ -31,11 +31,16 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview で Deployment Protection を使う場合 | Preview | プロキシから同じデプロイの内部 API を呼ぶためのバイパス値(§3.4)。Protection Bypass for Automation を有効にすると Vercel が設定する |
 | `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-3.8-live`(Vertex AI の Gemini Live API の推奨モデル・GA。[ADR-0008](adr/0008-model-selection.md))。**Vertex AI のモデル ID を指定する**(AI Studio の `gemini-4-live` は Vertex に無い)。`gemini-live-2.5-flash-native-audio` なども指定できる。Vercel の環境変数だけで切り替えられる。存在しない ID だと接続直後に上流が 1008(Publisher model … not found)で閉じ、画面は「面接官に接続できませんでした」になる |
 | `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
+| `SESSION_MAX_MINUTES` | 推奨 | Production / Preview | 1 セッションの最大時間(分)。Live の接続チケットの有効期間をこの値までに短くし、利用時間の集計の頭打ちにも使う。**推奨 `30`**。未設定なら 30 分(チケットの既定) |
+| `MONTHLY_LIMIT_MINUTES` | 推奨 | Production / Preview | 月間(JST)の利用時間の上限(分)。**推奨 `300`**(月 10 回 × 30 分。音声入出力で約 $0.023/分 → 上限まで使って約 $7/月)。超えても**拒否はしない**(警告のみ)。未設定なら上限なし |
+| `MONTHLY_ALERT_RATIO` | 任意 | 同上 | 警告を出す比率(0 より大きく 1 以下)。**既定 `0.8`**(300 分なら 240 分で警告) |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
 | `DATABASE_MAX_CONNS` | 任意 | - | 1 インスタンスあたりの接続プールサイズ(省略時 2) |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 必須 | Production / Preview | Google Cloud の OAuth クライアント(Web)([ADR-0013](adr/0013-google-login-single-owner.md)) |
-| `AUTH_SECRET` | 必須 | Production / Preview | セッション署名用。`openssl rand -base64 32`。Production と Preview で別の値にしてよい |
+| `AUTH_SECRET` | 必須 | Production / Preview | セッション署名用。`openssl rand -base64 32`。**Preview でも本番と同じ値にする**(リダイレクトプロキシが state を共有鍵で復号するため。§3.3) |
+| `AUTH_REDIRECT_PROXY_URL` | Preview でログインする場合 | Production / Preview | `https://<本番ドメイン>/api/auth`。Preview の Google ログインを本番のコールバック経由にする(§3.3、ADR-0013) |
+| `AUTH_PREVIEW_PROJECT` / `AUTH_PREVIEW_TEAM` | 同上 | Production | 本番が転送してよい戻り先を、自プロジェクトの Preview(`<project>-…-<team>.vercel.app`)に限定する。未設定だと他オリジンへの転送を全て拒否する(§3.3) |
 | `ALLOWED_EMAIL` | 必須 | Production / Preview | ログインを許可する唯一のメールアドレス |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | 録音採用時のみ | Production(Preview は別バケット推奨) | §5。4 つ全て設定するか、全て空にする(一部だけだとコードがエラーにする) |
 | `NEXT_PUBLIC_API_MOCKING` | **設定しない** | - | `enabled` にすると MSW のモックが有効になる(ローカルでの画面確認用)。**Vercel には設定しないこと** |
@@ -61,7 +66,20 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 ### 3.3 Google ログイン
 
 1. Google Cloud の OAuth クライアント(Web)の「承認済みのリダイレクト URI」に `https://<本番ドメイン>/api/auth/callback/google` を登録する。
-2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。**方針(2026-12-05、オーナー)**: Preview でも Google ログインを使う。ブランチごとの登録はせず、本番ドメインのコールバック 1 件だけを Google に登録し、Preview は Auth.js のリダイレクトプロキシ(`AUTH_REDIRECT_PROXY_URL=https://<本番ドメイン>/api/auth`、本番と同じ `AUTH_SECRET`)経由でログインする。実装は未了(Issue 参照)。
+2. **Preview でも Google ログインする(Auth.js のリダイレクトプロキシ)**: Preview の URL はブランチごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、Google に登録するのは**本番ドメインの 1 件だけ**にし、本番のコールバックを中継にする。流れは「Preview → Google → 本番のコールバック → Preview に戻す」(戻り先は暗号化した state に載る)。Vercel の環境変数に次を設定する(Production と Preview の両方。Auth.js は本番側もプロキシとして動くため、本番にも必要)。
+
+   | 名前 | 値 | 設定先 |
+   |---|---|---|
+   | `AUTH_REDIRECT_PROXY_URL` | `https://<本番ドメイン>/api/auth` | Production / Preview |
+   | `AUTH_SECRET` | **本番と同じ値**(state の暗号化鍵を共有する) | Production / Preview |
+   | `AUTH_PREVIEW_PROJECT` | Vercel のプロジェクト名(例: `interview-gemini-live`) | Production |
+   | `AUTH_PREVIEW_TEAM` | Vercel のチーム(アカウント)の slug(例: `oga09s-projects`。Preview の URL `<project>-git-<branch>-<team>.vercel.app` の末尾) | Production |
+
+   - **戻り先の限定(オープンリダイレクト対策)**: 本番のコールバックは、転送先が**自プロジェクトの Preview**(`https://<project>-…-<team>.vercel.app`。http・ポート・認証情報つきは不可)でなければ、認可コードを渡さず `/login?error=Configuration` に戻す(`lib/auth/redirect-proxy.ts`)。`AUTH_PREVIEW_*` が未設定の本番は、他オリジンへの転送を全て拒否する(Preview ログインが使えないだけで、本番のログインには影響しない)。
+   - ローカルでは設定しない(`http://localhost:3000` は Google に別途登録済みの前提)。
+   - **Preview の `AUTH_SECRET` を本番と同じにする**ため、Preview の環境変数は Production のものをコピーする。`AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` / `ALLOWED_EMAIL` も同様に Preview に必要。
+   - **確認**: Preview のデプロイでログインボタンを押し、Google の後に本番ドメインを一瞬経由して Preview に戻り、ログインできること(実際の Google ログインはオーナーが確認する)。
+   - **動かない場合の代替**: ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を Google の承認済みリダイレクト URI に個別に登録し、`AUTH_REDIRECT_PROXY_URL` は設定しない。
 3. Vercel 上では `AUTH_TRUST_HOST` は不要(Vercel 以外で動かすときだけ必要)。
 
 ### 3.4 Gemini(Vertex AI + Vercel OIDC)
@@ -95,6 +113,26 @@ Vercel 上の Go Route Handler はリクエストヘッダー `x-vercel-oidc-tok
 | ブラウザで `https://<ドメイン>/` | `/login` に飛ぶ。許可メールの Google アカウントでログインできる。別アカウントは `AccessDenied` |
 | 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
 | 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は確認済み(オーナー) |
+| 利用時間(S-8 の「今月の利用時間」) | 今月の利用時間が「上限 300 分」とともに表示される。上限を超えても練習は止まらず、警告だけが出る |
+
+### 3.6 利用時間の上限(オーナー作業)
+
+[ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md) の推奨値を Vercel に設定する(コードの変更は不要)。
+
+1. Vercel の Project Settings > Environment Variables で、**Production と Preview の両方**に次を追加する。
+
+   | 名前 | 値 |
+   |---|---|
+   | `SESSION_MAX_MINUTES` | `30` |
+   | `MONTHLY_LIMIT_MINUTES` | `300` |
+   | `MONTHLY_ALERT_RATIO` | `0.8`(省略時も 0.8) |
+
+2. 再デプロイする(環境変数はデプロイ時に取り込まれる。既存のデプロイには反映されない)。
+3. S-8(設定・プライバシー)の「今月の利用時間」に上限が出ることを確認する(`GET /api/usage` の `limits` でも確認できる)。
+4. 月間上限は**警告のみ**で、超えてもセッションは作れる(L1)。警告は S-8 と、セッション作成時の Vercel ログ(`monthly usage alert`)に出る。費用の最終防衛線は Google Cloud 側の請求アラートで、こちらもオーナーが設定する。
+
+値を変えるときも同じ手順で、再デプロイする。
+
 
 ### 3.7 保存期間と自動削除(オーナー作業)
 

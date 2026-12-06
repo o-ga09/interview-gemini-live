@@ -18,4 +18,8 @@ export const queryKeys = {
     all: ["recording"] as const,
     detail: (sessionId: string) => ["recording", sessionId] as const,
   },
+  usage: {
+    all: ["usage"] as const,
+    current: () => ["usage", "current"] as const,
+  },
 };

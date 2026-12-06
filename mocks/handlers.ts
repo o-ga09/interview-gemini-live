@@ -105,6 +105,17 @@ const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const monthOf = (iso: string) =>
   new Date(Date.parse(iso) + JST_OFFSET_MS).toISOString().slice(0, 7);
 const currentMonth = () => monthOf(now());
+
+/** 本番の推奨値(SESSION_MAX_MINUTES=30 / MONTHLY_LIMIT_MINUTES=300 / MONTHLY_ALERT_RATIO=0.8。ADR-0015) */
+const USAGE_MAX_SESSION_SECONDS = 30 * 60;
+const USAGE_MONTHLY_LIMIT_SECONDS = 300 * 60;
+const USAGE_ALERT_RATIO = 0.8;
+const usageStatus = (totalSeconds: number) =>
+  totalSeconds >= USAGE_MONTHLY_LIMIT_SECONDS
+    ? "exceeded"
+    : totalSeconds >= USAGE_MONTHLY_LIMIT_SECONDS * USAGE_ALERT_RATIO
+      ? "warning"
+      : "ok";
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 async function readJson(request: Request): Promise<Json | null> {
@@ -506,14 +517,19 @@ export const handlers = [
             )
           : 0,
       }));
+    const totalSeconds = sessions.reduce((sum, s) => sum + s.durationSeconds, 0);
     return HttpResponse.json({
       month,
       timezone: "Asia/Tokyo",
       sessionCount: sessions.length,
-      totalSeconds: sessions.reduce((sum, s) => sum + s.durationSeconds, 0),
+      totalSeconds,
       sessions,
-      limits: { maxSessionSeconds: null, monthlyLimitSeconds: null, alertRatio: 0.8 },
-      status: "unlimited",
+      limits: {
+        maxSessionSeconds: USAGE_MAX_SESSION_SECONDS,
+        monthlyLimitSeconds: USAGE_MONTHLY_LIMIT_SECONDS,
+        alertRatio: USAGE_ALERT_RATIO,
+      },
+      status: usageStatus(totalSeconds),
     });
   }),
 

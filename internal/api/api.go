@@ -31,7 +31,7 @@ type Config struct {
 	// MaxSession は 1 セッションの最大時間。0 なら未設定(未決定。Live API トークンの既定の有効期間に従う)。
 	// 設定すると、トークンの有効期間をこの時間までに制限する(ADR-0015)。
 	MaxSession time.Duration
-	// MonthlyLimit は月間の利用時間の上限。0 なら未設定(未決定)。超過は強制せず、アラート(警告ログ・GET /api/usage の status)にだけ使う。
+	// MonthlyLimit は月間の利用時間の上限。0 なら未設定(上限なし)。超過は強制せず、アラート(警告ログ・GET /api/usage の status)にだけ使う。
 	MonthlyLimit time.Duration
 	// AlertRatio は MonthlyLimit に対するアラート比率(0〜1)。0 なら既定値。
 	AlertRatio float64

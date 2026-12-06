@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// 利用量の上限・アラートの環境変数。値は未決定(仕様 §9 Q4 / Q10、ADR-0015)のため、既定は未設定(上限なし)。
+// 利用量の上限・アラートの環境変数。値は Vercel の環境変数で設定する(推奨: 30 分 / 300 分 / 0.8。docs/deploy.md、ADR-0015)。未設定なら上限なし。
 const (
 	envSessionMaxMinutes   = "SESSION_MAX_MINUTES"
 	envMonthlyLimitMinutes = "MONTHLY_LIMIT_MINUTES"

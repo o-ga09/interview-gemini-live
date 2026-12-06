@@ -19,6 +19,7 @@ export function useDeleteSession(onDeleted?: (id: string) => void) {
       // 削除済みの詳細を、表示中の画面が取り直して 404 にならないよう、先に捨てる
       client.removeQueries({ queryKey: queryKeys.sessions.detail(id) });
       void client.invalidateQueries({ queryKey: queryKeys.sessions.list() });
+      void client.invalidateQueries({ queryKey: queryKeys.usage.all });
       onDeleted?.(id);
     },
   });

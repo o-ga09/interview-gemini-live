@@ -2,22 +2,25 @@
 
 import { BulletList } from "@/components/common/bullet-list";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
-import { NumberField } from "@/components/common/number-field";
 import { PageHeader } from "@/components/common/page-header";
+import { ResourceView } from "@/components/common/resource-view";
 import { SectionCard } from "@/components/common/section-card";
+import { PageSkeleton } from "@/components/common/skeleton";
 import { Cluster, Stack } from "@/components/common/stack";
 import { Text } from "@/components/common/text";
 import { SettingToggleRow } from "@/components/features/settings/setting-toggle-row";
+import { UsageSummary } from "@/components/features/settings/usage-summary";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useDeleteAllData } from "@/hooks/use-delete-all-data";
+import { useUsage } from "@/hooks/use-usage";
 import { useSettings } from "@/hooks/use-settings";
-import { clampMinutes } from "@/lib/settings";
 
 /** S-8 設定・プライバシー: 保存・送信するデータの説明、練習の設定、全データ削除。 */
 export function SettingsClient() {
   const [settings, update] = useSettings();
   const deletion = useDeleteAllData();
+  const usage = useUsage();
 
   return (
     <Stack gap="xl">
@@ -71,21 +74,15 @@ export function SettingsClient() {
             checked={settings.recordAudio}
             onCheckedChange={(recordAudio) => update({ recordAudio })}
           />
-          <NumberField
-            compact
-            label="1 回の練習の最大時間(分)"
-            value={settings.maxMinutes}
-            onChange={(v) => update({ maxMinutes: clampMinutes(v) })}
-          />
-          <NumberField
-            compact
-            label="今月の利用時間の目安(分)。超えるとお知らせします"
-            value={settings.monthlyMinutes}
-            onChange={(v) => update({ monthlyMinutes: clampMinutes(v) })}
-          />
           <Text size="sm" tone="muted">
             練習の設定は、このブラウザに保存されます。
           </Text>
+        </SectionCard>
+
+        <SectionCard title="今月の利用時間">
+          <ResourceView resource={usage} skeleton={<PageSkeleton rows={1} />}>
+            {(view) => <UsageSummary view={view} />}
+          </ResourceView>
         </SectionCard>
 
         <SectionCard title="すべてのデータを削除" tone="danger-soft">
