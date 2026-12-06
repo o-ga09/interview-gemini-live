@@ -39,6 +39,8 @@ export type LiveSessionDeps = {
   stableAfterMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
+  /** 診断ログの出力先(省略時は console.warn)。切断コードなど、接続失敗の原因を残す。 */
+  log?: (message: string, fields: Record<string, unknown>) => void;
 };
 
 export const DEFAULT_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
@@ -156,13 +158,32 @@ export class LiveSession implements LiveConnection {
     // 接続に失敗すると、ブラウザは error のあとに close も出すが、Node(テスト)の WebSocket は error だけのことがある。
     // どちらが先でも 1 回だけ「切れた」として扱う。
     let lost = false;
-    const lose = () => {
+    let opened = false;
+    const lose = (type: "error" | "close", e?: Event) => {
       if (lost || this.ws !== ws) return;
       lost = true;
-      this.onLost();
+      const code = e && "code" in e && typeof e.code === "number" ? e.code : undefined;
+      const reason =
+        e && "reason" in e && typeof e.reason === "string" ? e.reason.slice(0, 200) : "";
+      this.report("live socket lost", {
+        type,
+        code,
+        reason,
+        opened,
+        ready: this.ready,
+        firstConnect: this.firstConnect !== null,
+      });
+      this.onLost(code === undefined ? undefined : `切断コード ${code}`);
     };
-    ws.onerror = lose;
-    ws.onclose = lose;
+    ws.onopen = () => {
+      opened = true;
+    };
+    ws.onerror = (e) => lose("error", e);
+    ws.onclose = (e) => lose("close", e);
+  }
+
+  private report(message: string, fields: Record<string, unknown>): void {
+    (this.deps.log ?? ((m, f) => console.warn(`[live] ${m}`, f)))(message, fields);
   }
 
   private async onMessage(ws: SocketLike, e: MessageEvent): Promise<void> {
@@ -235,21 +256,21 @@ export class LiveSession implements LiveConnection {
   }
 
   /** 予期しない切断・接続失敗。ハンドルがあれば待ち時間を置いて再開を試みる。 */
-  private onLost(): void {
+  private onLost(detail?: string): void {
     if (this.closed) return;
     this.ready = false;
     this.clearStableTimer();
     const delay = (this.deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS)[this.attempt];
     // 最初の接続が確立する前の失敗は再試行せず、そのまま開始失敗にする
     if (this.firstConnect) {
-      this.firstConnect.reject(new LiveError("connect-failed"));
+      this.firstConnect.reject(new LiveError("connect-failed", false, detail));
       this.firstConnect = null;
       return;
     }
     if (!this.handle || delay === undefined) {
       this.params.onStatus?.({
         phase: "error",
-        error: new LiveError("disconnected", this.handle !== null),
+        error: new LiveError("disconnected", this.handle !== null, detail),
       });
       return;
     }
