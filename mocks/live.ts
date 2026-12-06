@@ -63,6 +63,7 @@ export function connectMockLive({ onTranscript }: LiveConnectParams): LiveConnec
     setPaused: (p) => {
       paused = p;
     },
+    stopRecording: async () => null,
     retry: () => {},
     close: () => clearInterval(timer),
   };

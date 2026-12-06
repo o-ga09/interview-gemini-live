@@ -11,6 +11,7 @@ import (
 
 	"github.com/o-ga09/interview-gemini-live/internal/api"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	r2mock "github.com/o-ga09/interview-gemini-live/internal/external/r2/mock"
 )
 
 // realClock は実時刻を使う(セッションの started_at が DB の now() のため、月の判定を揃える)。
@@ -223,10 +224,11 @@ func TestLogs_DoNotContainPersonalData(t *testing.T) {
 }
 
 // 全データ削除(S-8)で、文字起こし・評価・プロフィールのスナップショットを含むセッションが API から見えなくなる。
-// 録音の行が消える場合は、R2 に残るオブジェクトの件数だけを警告ログに残す(キーは出さない)。
-func TestDeleteAllData_RemovesSessionDataAndWarnsAboutRecordings(t *testing.T) {
+// 録音の行が消える場合は、R2 のオブジェクトも削除する(キーはログに出さない)。
+func TestDeleteAllData_RemovesSessionDataAndRecordingObjects(t *testing.T) {
 	var logs bytes.Buffer
-	e := setupWith(t, realClock, &logs)
+	storage := &r2mock.StorageMock{DeleteFunc: func(context.Context, string) error { return nil }}
+	e := setupWith(t, realClock, &logs, api.WithStorage(storage))
 	e.do(t, "PUT", "/api/profile", profileBody)
 	s, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
 	if s != 201 {
@@ -254,10 +256,10 @@ func TestDeleteAllData_RemovesSessionDataAndWarnsAboutRecordings(t *testing.T) {
 	if s, b := e.do(t, "GET", "/api/usage", nil); s != 200 || b["sessionCount"] != 0.0 {
 		t.Errorf("usage remains: %d %v", s, b)
 	}
-	out := logs.String()
-	if !strings.Contains(out, `"msg":"recording objects remain in object storage"`) || !strings.Contains(out, `"count":1`) {
-		t.Errorf("warning missing: %s", out)
+	if calls := storage.DeleteCalls(); len(calls) != 1 || calls[0].Key != "recordings/secret-key.webm" {
+		t.Errorf("deleted objects = %+v", calls)
 	}
+	out := logs.String()
 	if strings.Contains(out, "secret-key") {
 		t.Errorf("object key leaked: %s", out)
 	}

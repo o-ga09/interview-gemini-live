@@ -36,6 +36,11 @@ class FakeAudio implements AudioIO {
   close() {
     this.closed = true;
   }
+  /** 録音した音声(録音に対応する実装だけが持つ) */
+  recorded: Blob | null = null;
+  async stopRecording() {
+    return this.recorded;
+  }
 }
 
 const until = async (cond: () => boolean, ms = 3000) => {
@@ -275,6 +280,24 @@ describe("割り込みの誤動作", () => {
     for (let i = 0; i < 3; i++) t.audio.emit(new Int16Array(1600));
     await until(() => t.text("interviewer").includes("特に力を入れた"));
     expect(t.audio.played).toBeGreaterThan(played);
+    t.session.close();
+  });
+});
+
+describe("録音(F-12)", () => {
+  it("録音した音声を、接続を閉じる前に受け取れる", async () => {
+    const t = setup("ticket-ok");
+    t.audio.recorded = new Blob(["x"], { type: "audio/webm" });
+    await t.session.start();
+    expect(await t.session.stopRecording()).toBe(t.audio.recorded);
+    expect(t.audio.closed).toBe(false);
+    t.session.close();
+  });
+
+  it("録音に対応しない AudioIO や、録音していないときは null", async () => {
+    const t = setup("ticket-ok");
+    await t.session.start();
+    expect(await t.session.stopRecording()).toBeNull();
     t.session.close();
   });
 });

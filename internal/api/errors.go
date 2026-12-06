@@ -18,6 +18,7 @@ const (
 	codeUnprocessable  = "unprocessable"
 	codeUpstream       = "upstream_error"
 	codeInternal       = "internal_error"
+	codeUnavailable    = "unavailable" // 録音の保存先(R2)が未設定など、機能が使えない構成
 )
 
 type errorBody struct {
@@ -45,6 +46,9 @@ func errNotFound(msg string) *apiError  { return &apiError{http.StatusNotFound, 
 func errConflict(msg string) *apiError  { return &apiError{http.StatusConflict, codeConflict, msg} }
 func errUnprocessable(msg string) *apiError {
 	return &apiError{http.StatusUnprocessableEntity, codeUnprocessable, msg}
+}
+func errUnavailable(msg string) *apiError {
+	return &apiError{http.StatusServiceUnavailable, codeUnavailable, msg}
 }
 func errInternal() *apiError {
 	return &apiError{http.StatusInternalServerError, codeInternal, "サーバーでエラーが発生しました。"}

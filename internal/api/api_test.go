@@ -46,7 +46,7 @@ type env struct {
 func setup(t *testing.T) *env { return setupWith(t, nil, io.Discard) }
 
 // setupWith は設定の変更(mod)とログの出力先(logw)を指定できる setup。
-func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
+func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer, opts ...api.Option) *env {
 	t.Helper()
 	url := testdb.New(t)
 	ctx := t.Context()
@@ -77,7 +77,7 @@ func setupWith(t *testing.T, mod func(*api.Config), logw io.Writer) *env {
 		mod(&cfg)
 	}
 	ticket := liveticket.NewSigner(ticketSecret)
-	srv := api.NewServer(st, gm, ticket, cfg, logging.New(logw, slog.LevelDebug))
+	srv := api.NewServer(st, gm, ticket, cfg, logging.New(logw, slog.LevelDebug), opts...)
 	return &env{h: nextRoutes(srv), st: st, gemini: gm, ticket: ticket, standard: std, srv: srv}
 }
 

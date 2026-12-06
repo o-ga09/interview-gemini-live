@@ -30,6 +30,8 @@ export type LiveConnectParams = {
   onTranscript: (event: LiveTranscriptEvent) => void;
   /** 接続中の状態の変化(再接続・切断)を受け取る */
   onStatus?: (status: LiveStatus) => void;
+  /** 面接中の音声(あなたと面接官)を録音する(F-12)。録音は stopRecording() で受け取る */
+  record?: boolean;
   /** WebSocket の接続先(テスト用のモックサーバーなど)。省略時は同じオリジンのプロキシ(/api/live) */
   endpoint?: string;
 };
@@ -39,6 +41,8 @@ export interface LiveConnection {
   /** 面接官の発話を遮る */
   interrupt(): void;
   setPaused(paused: boolean): void;
+  /** 録音を止めて、録音した音声を返す(録音していない・録音できないブラウザなら null)。close() の前に呼ぶ */
+  stopRecording(): Promise<Blob | null>;
   /** 接続エラー(再開できる状態)からの再試行 */
   retry(): void;
   close(): void;
@@ -61,7 +65,10 @@ export async function connectLive(params: LiveConnectParams): Promise<LiveConnec
   ]);
   const session = new LiveSession(
     { ...params, endpoint: params.endpoint ?? endpointOverride },
-    { audio: createBrowserAudio(), createSocket: (url) => new WebSocket(url) },
+    {
+      audio: createBrowserAudio({ record: params.record }),
+      createSocket: (url) => new WebSocket(url),
+    },
   );
   await session.start();
   return session;

@@ -9,6 +9,7 @@ import { Stack } from "@/components/common/stack";
 import { Text } from "@/components/common/text";
 import { TextLink } from "@/components/common/text-link";
 import { CriterionResult } from "@/components/features/review/criterion-result";
+import { RecordingPlayer } from "@/components/features/review/recording-player";
 import { ScoreSummary } from "@/components/features/review/score-summary";
 import { TranscriptBubble } from "@/components/features/review/transcript-bubble";
 import { Alert } from "@/components/ui/alert";
@@ -16,7 +17,9 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { useDeleteSession } from "@/hooks/use-delete-session";
 import { useGenerateEvaluation } from "@/hooks/use-generate-evaluation";
+import { useDeleteRecording, useRecording } from "@/hooks/use-recording";
 import type { SessionDetailView } from "@/hooks/use-session-detail";
+import { formatDateJst } from "@/lib/format";
 import {
   averageScore,
   criterionViews,
@@ -34,6 +37,8 @@ export function ReviewView({ data }: ReviewViewProps) {
   const router = useRouter();
   const deletion = useDeleteSession(() => router.push("/history"));
   const generation = useGenerateEvaluation(detail.id);
+  const recording = useRecording(detail.id);
+  const recordingDeletion = useDeleteRecording(detail.id);
 
   const evaluation = detail.evaluation;
   const total = averageScore(evaluation);
@@ -58,6 +63,20 @@ export function ReviewView({ data }: ReviewViewProps) {
       {deletion.error ? (
         <Alert tone="danger" title="削除できませんでした。">
           {deletion.error}
+        </Alert>
+      ) : null}
+
+      {recording.data ? (
+        <RecordingPlayer
+          url={recording.data.url}
+          expiresOn={formatDateJst(recording.data.expiresAt)}
+          pending={recordingDeletion.pending}
+          onDelete={recordingDeletion.ask}
+        />
+      ) : null}
+      {recordingDeletion.error ? (
+        <Alert tone="danger" title="録音を削除できませんでした。">
+          {recordingDeletion.error}
         </Alert>
       ) : null}
 
@@ -119,9 +138,16 @@ export function ReviewView({ data }: ReviewViewProps) {
       <ConfirmDialog
         open={deletion.open}
         title="このセッションを削除しますか?"
-        description="文字起こしと評価が消えます。元に戻せません。"
+        description="文字起こしと評価、保存した録音が消えます。元に戻せません。"
         onConfirm={deletion.confirm}
         onCancel={deletion.cancel}
+      />
+      <ConfirmDialog
+        open={recordingDeletion.open}
+        title="録音を削除しますか?"
+        description="保存した音声だけが消えます(文字起こしと評価は残ります)。元に戻せません。"
+        onConfirm={recordingDeletion.confirm}
+        onCancel={recordingDeletion.cancel}
       />
     </Stack>
   );

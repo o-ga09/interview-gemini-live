@@ -301,3 +301,39 @@ describe("profile import", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("recording", () => {
+  it("開始 → アップロード → 完了で再生でき、削除すると 404", async () => {
+    const created = await (
+      await call("POST", "/api/sessions", { skillId: SKILL_STANDARD_HR.id, profileScope: [] })
+    ).json();
+    const id = created.sessionId;
+    // 終了前は録音できない
+    expect((await call("POST", `/api/sessions/${id}/recording`, {})).status).toBe(409);
+    await call("POST", `/api/sessions/${id}/transcript`, {
+      status: "completed",
+      endedAt: new Date(Date.now() + 60_000).toISOString(),
+      turns: [],
+    });
+
+    const rec = await call("POST", `/api/sessions/${id}/recording`, { contentType: "audio/webm" });
+    expect(rec.status).toBe(201);
+    const { uploadUrl } = await rec.json();
+    expect((await fetch(uploadUrl, { method: "PUT", body: "x" })).status).toBe(200);
+    expect((await call("GET", `/api/sessions/${id}/recording`)).status).toBe(404); // 完了前
+    expect((await call("POST", `/api/sessions/${id}/recording/complete`)).status).toBe(204);
+    expect(await (await call("GET", `/api/sessions/${id}/recording`)).json()).toMatchObject({
+      url: expect.stringContaining("data:audio"),
+    });
+    expect((await call("POST", `/api/sessions/${id}/recording`, {})).status).toBe(409);
+    expect((await call("DELETE", `/api/sessions/${id}/recording`)).status).toBe(204);
+    expect((await call("GET", `/api/sessions/${id}/recording`)).status).toBe(404);
+  });
+
+  it("形式が違えば 400", async () => {
+    const res = await call("POST", `/api/sessions/${SESSION_COMPLETED.id}/recording`, {
+      contentType: "audio/wav",
+    });
+    expect(res.status).toBe(400);
+  });
+});

@@ -4,11 +4,13 @@ import type {
   CreateEvaluationRequest,
   CreateSessionRequest,
   CreateSessionResponse,
+  CreateRecordingResponse,
   CreateSkillRequest,
   ImportProfileRequest,
   Evaluation,
   ImportSkillsResult,
   Profile,
+  Recording,
   ProfileInput,
   SaveTranscriptRequest,
   Session,
@@ -99,6 +101,14 @@ export const api = {
     createEvaluation: (id: string, input?: CreateEvaluationRequest) =>
       request<Evaluation>("POST", `/api/sessions/${id}/evaluation`, input),
     remove: (id: string) => request<void>("DELETE", `/api/sessions/${id}`),
+    recording: {
+      create: (id: string, contentType: string) =>
+        request<CreateRecordingResponse>("POST", `/api/sessions/${id}/recording`, { contentType }),
+      complete: (id: string) => request<void>("POST", `/api/sessions/${id}/recording/complete`),
+      /** 録音が無い(未保存・削除済み)なら null */
+      get: (id: string) => orNull(request<Recording>("GET", `/api/sessions/${id}/recording`)),
+      remove: (id: string) => request<void>("DELETE", `/api/sessions/${id}/recording`),
+    },
   },
   usage: {
     /** month は YYYY-MM(JST)。省略時は今月 */

@@ -187,7 +187,8 @@ func TestDeleteAll(t *testing.T) {
 	if _, err := s.CreateRecording(ctx, se.ID, "rec/1.webm", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateRecording(ctx, se.ID, "rec/2.webm", time.Now().Add(time.Hour)); err != nil {
+	se2, _ := s.CreateSession(ctx, custom.ID, nil, nil, "m")
+	if _, err := s.CreateRecording(ctx, se2.ID, "rec/2.webm", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 

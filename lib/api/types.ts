@@ -7,6 +7,7 @@ export type ApiErrorCode =
   | "conflict"
   | "unprocessable"
   | "upstream_error"
+  | "unavailable"
   | "internal_error";
 
 export type ApiErrorBody = { code: ApiErrorCode; message: string };
@@ -39,6 +40,15 @@ export type ProfileInput = {
 };
 
 export type Profile = ProfileInput & { id: string; createdAt: string; updatedAt: string };
+
+/** 録音の保存先(F-12)。アップロード URL は短時間だけ有効 */
+export type CreateRecordingResponse = {
+  id: string;
+  uploadUrl: string;
+  contentType: string;
+  expiresAt: string;
+};
+export type Recording = { url: string; contentType: string; expiresAt: string };
 
 /** 応募書類のファイル(F-11)。data は base64 */
 export type ImportProfileRequest = { mimeType: string; data: string };

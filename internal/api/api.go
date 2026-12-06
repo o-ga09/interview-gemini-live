@@ -15,6 +15,7 @@ import (
 
 	"github.com/o-ga09/interview-gemini-live/internal/external/gcpauth"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/external/r2"
 	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
 )
@@ -49,8 +50,10 @@ type Server struct {
 	gemini gemini.Client
 	// ticket は Live API プロキシへの接続チケットの署名器。
 	ticket *liveticket.Signer
-	cfg    Config
-	log    *slog.Logger
+	// storage は録音(F-12)のオブジェクトストレージ。R2 が未設定なら r2.Disabled(録音の API は 503)。
+	storage r2.Storage
+	cfg     Config
+	log     *slog.Logger
 	// echo は Binder / Validator / JSON シリアライザの設定の入れ物(ルーターとしては使わない)。
 	echo *echo.Echo
 }
@@ -58,7 +61,13 @@ type Server struct {
 // Handler は Server のハンドラ。route.go から (*api.Server).CreateSession のように渡す。
 type Handler func(*Server, *echo.Context) error
 
-func NewServer(st *store.Store, g gemini.Client, ticket *liveticket.Signer, cfg Config, log *slog.Logger) *Server {
+// Option は Server の任意の依存。
+type Option func(*Server)
+
+// WithStorage は録音の保存先(R2)を設定する。省略時は未設定(r2.Disabled)。
+func WithStorage(st r2.Storage) Option { return func(s *Server) { s.storage = st } }
+
+func NewServer(st *store.Store, g gemini.Client, ticket *liveticket.Signer, cfg Config, log *slog.Logger, opts ...Option) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -71,7 +80,11 @@ func NewServer(st *store.Store, g gemini.Client, ticket *liveticket.Signer, cfg 
 	e := echo.New()
 	e.Validator = newRequestValidator()
 	e.JSONSerializer = strictJSON{}
-	return &Server{store: st, gemini: g, ticket: ticket, cfg: cfg, log: log, echo: e}
+	s := &Server{store: st, gemini: g, ticket: ticket, cfg: cfg, log: log, echo: e, storage: r2.Disabled{}}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 func (s *Server) now() time.Time { return s.cfg.Now().UTC() }
