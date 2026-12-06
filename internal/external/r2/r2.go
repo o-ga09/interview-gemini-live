@@ -37,6 +37,9 @@ const (
 // ErrNotConfigured は R2 の環境変数が 1 つも設定されていないことを表す(録音を使わない構成では正常)。
 var ErrNotConfigured = errors.New("r2 is not configured")
 
+// ErrObjectNotFound は、オブジェクトが R2 に無いことを表す。
+var ErrObjectNotFound = errors.New("r2: object not found")
+
 // Config は R2 への接続設定。
 type Config struct {
 	AccountID       string
@@ -102,6 +105,11 @@ func (p *Presigner) PresignPut(key string, expiry time.Duration) (string, error)
 // PresignGet はオブジェクトを取得するための URL(HTTP GET)を返す。
 func (p *Presigner) PresignGet(key string, expiry time.Duration) (string, error) {
 	return p.presign("GET", key, expiry)
+}
+
+// PresignHead はオブジェクトの存在・大きさを確かめるための URL(HTTP HEAD)を返す。サーバー側から使う。
+func (p *Presigner) PresignHead(key string, expiry time.Duration) (string, error) {
+	return p.presign("HEAD", key, expiry)
 }
 
 // PresignDelete はオブジェクトを削除するための URL(HTTP DELETE)を返す。全データ削除などサーバー側から使う。

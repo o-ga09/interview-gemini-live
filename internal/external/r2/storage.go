@@ -17,6 +17,8 @@ type Storage interface {
 	PresignGet(key string, expiry time.Duration) (string, error)
 	// Delete はオブジェクトを削除する(無くても成功)。
 	Delete(ctx context.Context, key string) error
+	// Head はオブジェクトの大きさ(バイト)を返す。無ければ ErrObjectNotFound。
+	Head(ctx context.Context, key string) (size int64, err error)
 }
 
 // deleteExpiry は削除用の署名付き URL の有効期間(すぐ使うので短い)。
@@ -38,6 +40,30 @@ func NewClient(cfg Config, hc *http.Client) (*Client, error) {
 		hc = &http.Client{Timeout: 10 * time.Second}
 	}
 	return &Client{Presigner: p, hc: hc}, nil
+}
+
+// Head はオブジェクトの大きさを返す(署名付き HEAD)。アップロードが済んだかの確認に使う。署名付き URL はログやエラーに出さない。
+func (c *Client) Head(ctx context.Context, key string) (int64, error) {
+	u, err := c.PresignHead(key, deleteExpiry)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
+	if err != nil {
+		return 0, fmt.Errorf("r2: build head request")
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("r2: head request failed")
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return 0, ErrObjectNotFound
+	case resp.StatusCode/100 != 2:
+		return 0, fmt.Errorf("r2: head status %d", resp.StatusCode)
+	}
+	return resp.ContentLength, nil
 }
 
 // Delete はオブジェクトを削除する。署名付き URL はログやエラーに出さない。
@@ -68,3 +94,4 @@ type Disabled struct{}
 func (Disabled) PresignPut(string, time.Duration) (string, error) { return "", ErrNotConfigured }
 func (Disabled) PresignGet(string, time.Duration) (string, error) { return "", ErrNotConfigured }
 func (Disabled) Delete(context.Context, string) error             { return ErrNotConfigured }
+func (Disabled) Head(context.Context, string) (int64, error)      { return 0, ErrNotConfigured }
