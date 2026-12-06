@@ -28,6 +28,8 @@ var routes = map[string]Handler{
 	"DELETE /api/skills/{id}":            (*Server).DeleteSkill,
 	"DELETE /api/data":                   (*Server).DeleteAllData,
 	"GET /api/usage":                     (*Server).GetUsage,
+	// 保存期間を過ぎたセッションの定期削除(Vercel Cron。CRON_SECRET で認証)。
+	"GET /api/internal/cleanup": (*Server).Cleanup,
 	// Live プロキシ(app/api/live/route.ts)だけが呼ぶ内部 API。
 	"POST /api/internal/live-setup": (*Server).LiveSetup,
 }

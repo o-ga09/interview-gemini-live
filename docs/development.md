@@ -45,6 +45,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 - **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` はは未設定なら上限なし。推奨値(30 分 / 300 分 / 警告比率 0.8)は Vercel に設定する([deploy.md §3.6](deploy.md))。S-8 の「今月の利用時間」に表示され、超過は警告のみ。方針は [ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md)。
 - **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)の GCP プロジェクトの Vertex AI を使う運用を提案している(ADR-0015、オーナー確認前)。Gemini の認証は API キーではなく OIDC(Workload Identity Federation。[deploy.md §3.4](deploy.md)、[wif-setup.md](wif-setup.md))。
 - **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](requirements/03-specification.md))。
+- **保存期間と自動削除**: セッション(文字起こし・評価・スナップショット)は既定 180 日(`RETENTION_DAYS`)で、Vercel Cron が毎日 `GET /api/internal/cleanup`(`CRON_SECRET` で認証)を呼んで削除する。Production のみ実行。設定手順は [deploy.md §3.7](deploy.md)、方針は [ADR-0012](adr/0012-personal-data-retention-and-snapshot.md)。
 
 ### 手元での確認(Vertex AI の認証が必要な部分)
 
