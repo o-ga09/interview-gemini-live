@@ -11,6 +11,7 @@ import {
   blankWorkHistory,
   formFromProfile,
   inputFromForm,
+  isFormBlank,
   removeWorkHistory,
   updateWorkHistory,
 } from "@/lib/profile";
@@ -25,6 +26,8 @@ export function useProfileEditor(profile: Profile | null) {
   const [base, setBase] = useState<Profile | null>(profile);
   const [imported, setImported] = useState(false);
   const [importProblem, setImportProblem] = useState<string | null>(null);
+  // 入力済みのフォームを置き換える前に、利用者の確認を待っている取り込み結果
+  const [pendingImport, setPendingImport] = useState<Profile | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -45,6 +48,14 @@ export function useProfileEditor(profile: Profile | null) {
     },
   });
   const failure = saveMutation.error ?? removeMutation.error;
+
+  const applyImport = (next: Profile) => {
+    setBase(next);
+    setForm(formFromProfile(next));
+    setSaved(false);
+    setInvalid(null);
+    setImported(true);
+  };
 
   const touch = () => {
     setSaved(false);
@@ -105,15 +116,20 @@ export function useProfileEditor(profile: Profile | null) {
       try {
         const draft = await importMutation.mutateAsync(file);
         const next: Profile = { id: profile?.id ?? "", createdAt: "", updatedAt: "", ...draft };
-        setBase(next);
-        setForm(formFromProfile(next));
-        setSaved(false);
-        setInvalid(null);
-        setImported(true);
+        // 入力済みの内容を失わないよう、置き換える前に確認する(空のフォームならそのまま入れる)
+        if (isFormBlank(form)) applyImport(next);
+        else setPendingImport(next);
       } catch {
         // エラーは importMutation.error として importProblem に出る
       }
     },
+    /** 取り込み結果でフォームを置き換えるかの確認待ちか */
+    confirmingImport: pendingImport !== null,
+    confirmImport() {
+      if (pendingImport) applyImport(pendingImport);
+      setPendingImport(null);
+    },
+    cancelImport: () => setPendingImport(null),
 
     askDelete: () => setConfirmingDelete(true),
     cancelDelete: () => setConfirmingDelete(false),

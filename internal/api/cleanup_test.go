@@ -36,6 +36,7 @@ func TestCleanup_Auth(t *testing.T) {
 		{"Authorization が無いと 401", cronSecret, "", 401},
 		{"鍵が違うと 401", cronSecret, "Bearer wrong", 401},
 		{"Bearer が無いと 401", cronSecret, cronSecret + "x", 401},
+		{"鍵そのもの(接頭辞なし)でも 401", cronSecret, cronSecret, 401},
 		{"CRON_SECRET 未設定なら、空の鍵でも通さず 500", "", "Bearer ", 500},
 	}
 	for _, tc := range tests {

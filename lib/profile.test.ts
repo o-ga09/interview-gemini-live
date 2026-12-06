@@ -6,6 +6,7 @@ import {
   formFromProfile,
   formatPeriod,
   inputFromForm,
+  isFormBlank,
   parsePeriod,
   removeWorkHistory,
   updateWorkHistory,
@@ -161,5 +162,17 @@ describe("職歴の更新・削除", () => {
   it("学歴の表示", () => {
     expect(educationToText([])).toBe("");
     expect(educationToText([{ school: "X" }])).toBe("X");
+  });
+});
+
+describe("isFormBlank", () => {
+  it("空のフォームは true、どこかに入力があれば false", () => {
+    expect(isFormBlank(formFromProfile(null))).toBe(true);
+    const f = formFromProfile(null);
+    expect(isFormBlank({ ...f, selfPr: "  " })).toBe(true);
+    expect(isFormBlank({ ...f, skills: "Go" })).toBe(false);
+    expect(isFormBlank({ ...f, workHistory: [{ ...f.workHistory[0], company: "A社" }] })).toBe(
+      false,
+    );
   });
 });

@@ -31,8 +31,9 @@ func (s *Server) Cleanup(c *echo.Context) error {
 		s.log.Error("cleanup refused: CRON_SECRET is not set")
 		return errInternal()
 	}
-	got := strings.TrimPrefix(c.Request().Header.Get(headerAuthorization), bearerPrefix)
-	if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.CronSecret)) != 1 {
+	// "Bearer " 接頭辞は必須(接頭辞の無い値は、鍵そのものでも通さない)。
+	got, ok := strings.CutPrefix(c.Request().Header.Get(headerAuthorization), bearerPrefix)
+	if !ok || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.CronSecret)) != 1 {
 		return errUnauthorized(msgUnauthorized)
 	}
 	cutoff := s.now().AddDate(0, 0, -s.cfg.RetentionDays)

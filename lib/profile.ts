@@ -183,3 +183,17 @@ export function removeWorkHistory(
   const rest = list.filter((w) => w.key !== key);
   return rest.length > 0 ? rest : [blankWorkHistory()];
 }
+
+/** フォームに何も入力されていないか(書類の取り込みで置き換えても失うものが無いか)。 */
+export function isFormBlank(form: ProfileForm): boolean {
+  return (
+    [
+      form.targetCompany,
+      form.targetRole,
+      form.jobSummary,
+      form.skills,
+      form.education,
+      form.selfPr,
+    ].every((v) => v.trim() === "") && form.workHistory.every(isBlankWork)
+  );
+}
