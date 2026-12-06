@@ -35,7 +35,9 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
 | `DATABASE_MAX_CONNS` | 任意 | - | 1 インスタンスあたりの接続プールサイズ(省略時 2) |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 必須 | Production / Preview | Google Cloud の OAuth クライアント(Web)([ADR-0013](adr/0013-google-login-single-owner.md)) |
-| `AUTH_SECRET` | 必須 | Production / Preview | セッション署名用。`openssl rand -base64 32`。Production と Preview で別の値にしてよい |
+| `AUTH_SECRET` | 必須 | Production / Preview | セッション署名用。`openssl rand -base64 32`。**Preview でも本番と同じ値にする**(リダイレクトプロキシが state を共有鍵で復号するため。§3.3) |
+| `AUTH_REDIRECT_PROXY_URL` | Preview でログインする場合 | Production / Preview | `https://<本番ドメイン>/api/auth`。Preview の Google ログインを本番のコールバック経由にする(§3.3、ADR-0013) |
+| `AUTH_PREVIEW_PROJECT` / `AUTH_PREVIEW_TEAM` | 同上 | Production | 本番が転送してよい戻り先を、自プロジェクトの Preview(`<project>-…-<team>.vercel.app`)に限定する。未設定だと他オリジンへの転送を全て拒否する(§3.3) |
 | `ALLOWED_EMAIL` | 必須 | Production / Preview | ログインを許可する唯一のメールアドレス |
 | `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | 録音採用時のみ | Production(Preview は別バケット推奨) | §5。4 つ全て設定するか、全て空にする(一部だけだとコードがエラーにする) |
 | `NEXT_PUBLIC_API_MOCKING` | **設定しない** | - | `enabled` にすると MSW のモックが有効になる(ローカルでの画面確認用)。**Vercel には設定しないこと** |
@@ -61,7 +63,20 @@ Neon 連携が設定する変数名が上表と異なる場合は、Vercel の�
 ### 3.3 Google ログイン
 
 1. Google Cloud の OAuth クライアント(Web)の「承認済みのリダイレクト URI」に `https://<本番ドメイン>/api/auth/callback/google` を登録する。
-2. **Preview**: Preview の URL はデプロイごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、そのままではログインできない(ADR-0013 の既知の制約)。Preview でログインまで試す場合は、ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を個別に登録する。**方針(2026-12-05、オーナー)**: Preview でも Google ログインを使う。ブランチごとの登録はせず、本番ドメインのコールバック 1 件だけを Google に登録し、Preview は Auth.js のリダイレクトプロキシ(`AUTH_REDIRECT_PROXY_URL=https://<本番ドメイン>/api/auth`、本番と同じ `AUTH_SECRET`)経由でログインする。実装は未了(Issue 参照)。
+2. **Preview でも Google ログインする(Auth.js のリダイレクトプロキシ)**: Preview の URL はブランチごとに変わり、Google はワイルドカードのリダイレクト URI を許可しないため、Google に登録するのは**本番ドメインの 1 件だけ**にし、本番のコールバックを中継にする。流れは「Preview → Google → 本番のコールバック → Preview に戻す」(戻り先は暗号化した state に載る)。Vercel の環境変数に次を設定する(Production と Preview の両方。Auth.js は本番側もプロキシとして動くため、本番にも必要)。
+
+   | 名前 | 値 | 設定先 |
+   |---|---|---|
+   | `AUTH_REDIRECT_PROXY_URL` | `https://<本番ドメイン>/api/auth` | Production / Preview |
+   | `AUTH_SECRET` | **本番と同じ値**(state の暗号化鍵を共有する) | Production / Preview |
+   | `AUTH_PREVIEW_PROJECT` | Vercel のプロジェクト名(例: `interview-gemini-live`) | Production |
+   | `AUTH_PREVIEW_TEAM` | Vercel のチーム(アカウント)の slug(例: `oga09s-projects`。Preview の URL `<project>-git-<branch>-<team>.vercel.app` の末尾) | Production |
+
+   - **戻り先の限定(オープンリダイレクト対策)**: 本番のコールバックは、転送先が**自プロジェクトの Preview**(`https://<project>-…-<team>.vercel.app`。http・ポート・認証情報つきは不可)でなければ、認可コードを渡さず `/login?error=Configuration` に戻す(`lib/auth/redirect-proxy.ts`)。`AUTH_PREVIEW_*` が未設定の本番は、他オリジンへの転送を全て拒否する(Preview ログインが使えないだけで、本番のログインには影響しない)。
+   - ローカルでは設定しない(`http://localhost:3000` は Google に別途登録済みの前提)。
+   - **Preview の `AUTH_SECRET` を本番と同じにする**ため、Preview の環境変数は Production のものをコピーする。`AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` / `ALLOWED_EMAIL` も同様に Preview に必要。
+   - **確認**: Preview のデプロイでログインボタンを押し、Google の後に本番ドメインを一瞬経由して Preview に戻り、ログインできること(実際の Google ログインはオーナーが確認する)。
+   - **動かない場合の代替**: ブランチ固定の URL(`<project>-git-<branch>-<team>.vercel.app`)を Google の承認済みリダイレクト URI に個別に登録し、`AUTH_REDIRECT_PROXY_URL` は設定しない。
 3. Vercel 上では `AUTH_TRUST_HOST` は不要(Vercel 以外で動かすときだけ必要)。
 
 ### 3.4 Gemini(Vertex AI + Vercel OIDC)
