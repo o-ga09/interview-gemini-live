@@ -23,6 +23,9 @@ var _ r2.Storage = &StorageMock{}
 //			DeleteFunc: func(ctx context.Context, key string) error {
 //				panic("mock out the Delete method")
 //			},
+//			HeadFunc: func(ctx context.Context, key string) (int64, error) {
+//				panic("mock out the Head method")
+//			},
 //			PresignGetFunc: func(key string, expiry time.Duration) (string, error) {
 //				panic("mock out the PresignGet method")
 //			},
@@ -39,6 +42,9 @@ type StorageMock struct {
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, key string) error
 
+	// HeadFunc mocks the Head method.
+	HeadFunc func(ctx context.Context, key string) (int64, error)
+
 	// PresignGetFunc mocks the PresignGet method.
 	PresignGetFunc func(key string, expiry time.Duration) (string, error)
 
@@ -49,6 +55,13 @@ type StorageMock struct {
 	calls struct {
 		// Delete holds details about calls to the Delete method.
 		Delete []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Key is the key argument value.
+			Key string
+		}
+		// Head holds details about calls to the Head method.
+		Head []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Key is the key argument value.
@@ -70,6 +83,7 @@ type StorageMock struct {
 		}
 	}
 	lockDelete     sync.RWMutex
+	lockHead       sync.RWMutex
 	lockPresignGet sync.RWMutex
 	lockPresignPut sync.RWMutex
 }
@@ -107,6 +121,42 @@ func (mock *StorageMock) DeleteCalls() []struct {
 	mock.lockDelete.RLock()
 	calls = mock.calls.Delete
 	mock.lockDelete.RUnlock()
+	return calls
+}
+
+// Head calls HeadFunc.
+func (mock *StorageMock) Head(ctx context.Context, key string) (int64, error) {
+	if mock.HeadFunc == nil {
+		panic("StorageMock.HeadFunc: method is nil but Storage.Head was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Key string
+	}{
+		Ctx: ctx,
+		Key: key,
+	}
+	mock.lockHead.Lock()
+	mock.calls.Head = append(mock.calls.Head, callInfo)
+	mock.lockHead.Unlock()
+	return mock.HeadFunc(ctx, key)
+}
+
+// HeadCalls gets all the calls that were made to Head.
+// Check the length with:
+//
+//	len(mockedStorage.HeadCalls())
+func (mock *StorageMock) HeadCalls() []struct {
+	Ctx context.Context
+	Key string
+} {
+	var calls []struct {
+		Ctx context.Context
+		Key string
+	}
+	mock.lockHead.RLock()
+	calls = mock.calls.Head
+	mock.lockHead.RUnlock()
 	return calls
 }
 

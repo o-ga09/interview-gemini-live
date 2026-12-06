@@ -25,6 +25,7 @@ const (
 	playbackURLExpiry = time.Hour
 
 	defaultRecordingType = "audio/webm"
+	msgUploadIncomplete  = "録音のアップロードが完了していません。もう一度お試しください。"
 	msgRecordingMissing  = "録音が見つかりません。"
 	msgRecordingDisabled = "録音の保存先が設定されていません。"
 )
@@ -109,6 +110,14 @@ func (s *Server) CompleteRecording(c *echo.Context) error {
 	rec, err := s.store.GetRecordingBySession(ctx, sess.ID)
 	if err != nil {
 		return fromStore(err, msgRecordingMissing, "")
+	}
+	// ブラウザの申告だけを信じず、オブジェクトが R2 に実在し空でないことを確かめてから完了にする。
+	size, err := s.storage.Head(ctx, rec.ObjectKey)
+	switch {
+	case errors.Is(err, r2.ErrObjectNotFound) || (err == nil && size == 0):
+		return errConflict(msgUploadIncomplete)
+	case err != nil:
+		return s.storageError(err)
 	}
 	if _, err := s.store.MarkRecordingUploaded(ctx, rec.ID, s.now()); err != nil {
 		return fromStore(err, msgRecordingMissing, "")

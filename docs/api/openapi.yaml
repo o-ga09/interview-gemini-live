@@ -247,12 +247,18 @@ paths:
       tags: [sessions]
       operationId: completeRecording
       summary: 録音のアップロード完了を知らせる(F-12)
-      description: 以後、`GET …/recording` で再生できる。
+      description: |
+        R2 にオブジェクトが実在し、空でないことを確かめてから完了にする(ブラウザの申告だけでは完了にしない)。
+        アップロードが済んでいなければ 409。以後、`GET …/recording` で再生できる。
       responses:
         "204":
           description: 記録した
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
         "500":
           $ref: "#/components/responses/InternalError"
   /api/sessions/{id}/evaluation:

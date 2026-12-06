@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/o-ga09/interview-gemini-live/internal/api"
+	"github.com/o-ga09/interview-gemini-live/internal/external/r2"
 	r2mock "github.com/o-ga09/interview-gemini-live/internal/external/r2/mock"
 )
 
@@ -21,6 +22,7 @@ func newStorage() *r2mock.StorageMock {
 			return "https://r2.example/get/" + key + "?sig=2", nil
 		},
 		DeleteFunc: func(context.Context, string) error { return nil },
+		HeadFunc:   func(context.Context, string) (int64, error) { return 1234, nil },
 	}
 }
 
@@ -205,4 +207,46 @@ func TestCleanup_DeletesExpiredRecordingsOfLiveSessions(t *testing.T) {
 	if s, _ := e.do(t, "GET", "/api/sessions/"+id, nil); s != 200 {
 		t.Errorf("session must remain: %d", s)
 	}
+}
+
+func TestRecording_CompleteVerifiesUpload(t *testing.T) {
+	tests := []struct {
+		name       string
+		head       func(context.Context, string) (int64, error)
+		wantStatus int
+		wantPlay   int // 完了後の再生(GET)の状態
+	}{
+		{"オブジェクトがあれば完了にできる", func(context.Context, string) (int64, error) { return 10, nil }, 204, 200},
+		{"オブジェクトが無ければ 409(完了にしない)", func(context.Context, string) (int64, error) { return 0, r2.ErrObjectNotFound }, 409, 404},
+		{"空のオブジェクトは 409", func(context.Context, string) (int64, error) { return 0, nil }, 409, 404},
+		{"R2 の確認に失敗したら 500(完了にしない)", func(context.Context, string) (int64, error) { return 0, errors.New("r2 down") }, 500, 404},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := newStorage()
+			e := setupWith(t, realClock, &bytes.Buffer{}, api.WithStorage(storage))
+			id := finish(t, e, time.Minute, "completed")
+			e.do(t, "POST", "/api/sessions/"+id+"/recording", nil)
+			storage.HeadFunc = tc.head
+
+			if s, b := e.do(t, "POST", "/api/sessions/"+id+"/recording/complete", nil); s != tc.wantStatus {
+				t.Fatalf("complete: %d %v", s, b)
+			}
+			if s, _ := e.do(t, "GET", "/api/sessions/"+id+"/recording", nil); s != tc.wantPlay {
+				t.Errorf("play status = %d, want %d", s, tc.wantPlay)
+			}
+		})
+	}
+
+	t.Run("確認は、その録音のオブジェクトキーで行う", func(t *testing.T) {
+		storage := newStorage()
+		e := setupWith(t, realClock, &bytes.Buffer{}, api.WithStorage(storage))
+		id := finish(t, e, time.Minute, "completed")
+		e.do(t, "POST", "/api/sessions/"+id+"/recording", nil)
+		e.do(t, "POST", "/api/sessions/"+id+"/recording/complete", nil)
+		calls := storage.HeadCalls()
+		if len(calls) != 1 || !strings.HasPrefix(calls[0].Key, "recordings/"+id+"/") {
+			t.Errorf("head calls = %+v", calls)
+		}
+	})
 }

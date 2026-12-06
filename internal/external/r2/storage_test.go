@@ -75,3 +75,41 @@ func TestDisabled(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestClient_Head(t *testing.T) {
+	cfg := Config{AccountID: "acct", AccessKeyID: "AKID", SecretAccessKey: "secret", Bucket: "bkt"}
+	do := func(status int, length int64) (*http.Request, int64, error) {
+		var got *http.Request
+		hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			got = r
+			return &http.Response{StatusCode: status, Body: http.NoBody, ContentLength: length, Header: http.Header{}}, nil
+		})}
+		c, err := NewClient(cfg, hc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, err := c.Head(t.Context(), "recordings/s/r.webm")
+		return got, size, err
+	}
+
+	t.Run("署名付き HEAD を送り、大きさを返す", func(t *testing.T) {
+		req, size, err := do(http.StatusOK, 4321)
+		if err != nil || size != 4321 {
+			t.Fatalf("size = %d, err = %v", size, err)
+		}
+		if req.Method != http.MethodHead || req.URL.Path != "/bkt/recordings/s/r.webm" || !strings.Contains(req.URL.RawQuery, "X-Amz-Signature=") {
+			t.Errorf("request = %s %s", req.Method, req.URL)
+		}
+	})
+	t.Run("無ければ ErrObjectNotFound", func(t *testing.T) {
+		if _, _, err := do(http.StatusNotFound, 0); err != ErrObjectNotFound {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("その他の失敗はエラー(署名付き URL を含めない)", func(t *testing.T) {
+		_, _, err := do(http.StatusInternalServerError, 0)
+		if err == nil || err == ErrObjectNotFound || strings.Contains(err.Error(), "X-Amz") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
