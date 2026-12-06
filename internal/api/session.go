@@ -261,8 +261,17 @@ func (s *Server) DeleteSession(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteSession(c.Request().Context(), sess.ID); err != nil {
+	ctx := c.Request().Context()
+	// 録音のオブジェクトは DB の行(CASCADE で消える)の外なので、キーを先に控える。
+	rec, recErr := s.store.GetRecordingBySession(ctx, sess.ID)
+	if recErr != nil && !errors.Is(recErr, store.ErrNotFound) {
+		return recErr
+	}
+	if err := s.store.DeleteSession(ctx, sess.ID); err != nil {
 		return fromStore(err, msgSessionNotFound, "")
+	}
+	if recErr == nil {
+		s.deleteObjects(ctx, []string{rec.ObjectKey})
 	}
 	return c.NoContent(http.StatusNoContent)
 }

@@ -27,6 +27,7 @@ import {
 } from "@/lib/practice";
 import { type PracticePhase, clockRunning, phaseOnStatus } from "@/lib/practice-phase";
 import { generateEvaluation, saveEndedSession } from "@/lib/session-finish";
+import { saveRecording } from "@/lib/recording";
 import { queryKeys } from "./query-keys";
 
 export type { PracticePhase };
@@ -40,6 +41,8 @@ export type PracticeSessionParams = {
   share: Record<ShareId, boolean>;
   /** 文字起こしを保存する(設定。opt-in)。オフなら保存せず、評価だけメモリ上の文字起こしで作る */
   saveTranscript: boolean;
+  /** 練習音声を録音して保存する(設定。F-12)。保存に失敗しても、練習の結果(文字起こし・評価)には影響しない */
+  recordAudio: boolean;
   /** 保存まで終えたら、セッション ID を渡す(振り返りへ移動する) */
   onFinished: (sessionId: string) => void;
 };
@@ -59,6 +62,7 @@ export function usePracticeSession({
   questionTotal,
   share,
   saveTranscript,
+  recordAudio,
   onFinished,
 }: PracticeSessionParams) {
   const [phase, setPhase] = useState<PracticePhase>("ready");
@@ -87,6 +91,9 @@ export function usePracticeSession({
   const saved = useRef(false);
   /** 終了時点の文字起こし(評価の再試行で使う) */
   const finalTurns = useRef<TranscriptTurn[]>([]);
+  /** 面接中に録音した音声(終了時に受け取り、文字起こしの保存後にアップロードする) */
+  const recordingBlob = useRef<Blob | null>(null);
+  const recordingUpload = useRef<Promise<void> | null>(null);
   const onFinishedRef = useRef(onFinished);
   useEffect(() => {
     onFinishedRef.current = onFinished;
@@ -133,6 +140,7 @@ export function usePracticeSession({
       sessionId.current = created.sessionId;
       connection.current = await connectLive({
         ticket: created.token,
+        record: recordAudio,
         onTranscript,
         onStatus,
       });
@@ -150,7 +158,7 @@ export function usePracticeSession({
       setError(messageOf(e, "面接を開始できませんでした。"));
       changePhase("ready");
     }
-  }, [phase, skillId, share, changePhase, onTranscript, onStatus]);
+  }, [phase, skillId, share, recordAudio, changePhase, onTranscript, onStatus]);
 
   /** 評価を生成する。失敗したら evaluationIssue を立てて false(生成済み 409 は成功扱い)。 */
   const evaluate = useCallback(
@@ -173,6 +181,9 @@ export function usePracticeSession({
     async (id: string) => {
       // 新しいセッションが履歴に載るよう、履歴まわりのキャッシュを古いものとして扱う
       await client.invalidateQueries({ queryKey: queryKeys.sessions.all });
+      // 振り返り画面で録音をすぐ再生できるよう、アップロードを待ってから移動する
+      await recordingUpload.current;
+      await client.invalidateQueries({ queryKey: queryKeys.recording.all });
       await client.invalidateQueries({ queryKey: queryKeys.usage.all });
       changePhase("done");
       onFinishedRef.current(id);
@@ -186,6 +197,8 @@ export function usePracticeSession({
     setError(null);
     setIssue(null);
     changePhase("ending");
+    // 録音は接続を閉じる前に受け取る(閉じると音声の入出力が止まる)
+    recordingBlob.current = (await connection.current?.stopRecording()) ?? recordingBlob.current;
     connection.current?.close();
     connection.current = null;
 
@@ -211,6 +224,14 @@ export function usePracticeSession({
         return;
       }
       saved.current = true;
+    }
+    // 録音のアップロードは評価の生成と並行して行う。失敗しても練習の結果には影響しない(1 度だけ試す)
+    const blob = recordingBlob.current;
+    recordingBlob.current = null;
+    if (blob) {
+      recordingUpload.current = saveRecording(api.sessions.recording, id, blob)
+        .then(() => {})
+        .catch((e) => console.warn("recording upload failed", e instanceof Error ? e.message : e));
     }
     if (!(await evaluate(id))) return;
     await finalize(id);

@@ -52,7 +52,19 @@ export interface State {
   sessions: Json[];
   transcripts: Map<string, Json[]>;
   evaluations: Map<string, Json>;
+  /** セッション ID → 録音(uploaded はアップロード完了後) */
+  recordings: Map<
+    string,
+    { id: string; contentType: string; uploaded: boolean; expiresAt: string }
+  >;
 }
+
+/** 録音の保存期限(保存期間の既定 180 日後)。 */
+const expiresAt = () => new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString();
+
+/** 1 秒の無音の WAV(再生欄の表示確認用)。 */
+const SILENT_WAV =
+  "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 
 function initialState(): State {
   return {
@@ -61,6 +73,17 @@ function initialState(): State {
     sessions: [{ ...SESSION_COMPLETED }],
     transcripts: new Map([[SESSION_COMPLETED.id, TRANSCRIPT.map((t) => ({ ...t }))]]),
     evaluations: new Map([[SESSION_COMPLETED.id, { ...EVALUATION }]]),
+    recordings: new Map([
+      [
+        SESSION_COMPLETED.id,
+        {
+          id: "00000000-0000-4000-8000-0000000000aa",
+          contentType: "audio/webm",
+          uploaded: true,
+          expiresAt: expiresAt(),
+        },
+      ],
+    ]),
   };
 }
 
@@ -174,6 +197,7 @@ export const handlers = [
     state.sessions.splice(idx, 1);
     state.transcripts.delete(params.id as string);
     state.evaluations.delete(params.id as string);
+    state.recordings.delete(params.id as string);
     return new HttpResponse(null, { status: 204 });
   }),
 
@@ -286,6 +310,56 @@ export const handlers = [
       target: {},
       selfPr: "書類から読み取った自己 PR のサンプルです。",
     });
+  }),
+
+  // ---- recording(F-12) ----
+  // アップロード先(PUT)も MSW が受ける。再生 URL は短い無音の WAV(data URL)。
+  http.post("*/api/sessions/:id/recording", async ({ params, request }) => {
+    const session = state.sessions.find((s) => s.id === params.id);
+    if (!session) return fail("not_found");
+    if (session.status === "active") return fail("conflict", "セッションが終了していません。");
+    const body = await readJson(request);
+    const contentType = String(body?.contentType ?? "audio/webm");
+    if (!["audio/webm", "audio/mp4", "audio/ogg"].includes(contentType))
+      return fail("invalid_request");
+    const cur = state.recordings.get(params.id as string);
+    if (cur?.uploaded) return fail("conflict", "録音は保存済みです。");
+    const rec = { id: crypto.randomUUID(), contentType, uploaded: false, expiresAt: expiresAt() };
+    state.recordings.set(params.id as string, rec);
+    return HttpResponse.json(
+      {
+        id: rec.id,
+        uploadUrl: `https://mock-r2.invalid/upload/${rec.id}`,
+        contentType,
+        expiresAt: rec.expiresAt,
+      },
+      { status: 201 },
+    );
+  }),
+
+  http.put("https://mock-r2.invalid/upload/:id", () => new HttpResponse(null, { status: 200 })),
+
+  http.post("*/api/sessions/:id/recording/complete", ({ params }) => {
+    const rec = state.recordings.get(params.id as string);
+    if (!rec) return fail("not_found", "録音が見つかりません。");
+    rec.uploaded = true;
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get("*/api/sessions/:id/recording", ({ params }) => {
+    const rec = state.recordings.get(params.id as string);
+    if (!rec || !rec.uploaded) return fail("not_found", "録音が見つかりません。");
+    return HttpResponse.json({
+      url: SILENT_WAV,
+      contentType: "audio/wav",
+      expiresAt: rec.expiresAt,
+    });
+  }),
+
+  http.delete("*/api/sessions/:id/recording", ({ params }) => {
+    if (!state.recordings.delete(params.id as string))
+      return fail("not_found", "録音が見つかりません。");
+    return new HttpResponse(null, { status: 204 });
   }),
 
   // ---- skills ----
@@ -469,6 +543,7 @@ export const handlers = [
     state.sessions = [];
     state.transcripts.clear();
     state.evaluations.clear();
+    state.recordings.clear();
     return new HttpResponse(null, { status: 204 });
   }),
 ];

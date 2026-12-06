@@ -14,6 +14,10 @@ export const queryKeys = {
     list: () => ["sessions", "list"] as const,
     detail: (id: string) => ["sessions", "detail", id] as const,
   },
+  recording: {
+    all: ["recording"] as const,
+    detail: (sessionId: string) => ["recording", sessionId] as const,
+  },
   usage: {
     all: ["usage"] as const,
     current: () => ["usage", "current"] as const,

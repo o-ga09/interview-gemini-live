@@ -36,6 +36,7 @@ export function PracticeSession({ skill }: { skill: SkillView }) {
     questionTotal: skill.definition.questionCount,
     share,
     saveTranscript: settings.saveTranscript,
+    recordAudio: settings.recordAudio,
     onFinished: (id) => router.push(`/history/${id}`),
   });
   const mic = useMicCheck(session.phase === "ready");

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"github.com/o-ga09/interview-gemini-live/internal/db"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gcpauth"
 	"github.com/o-ga09/interview-gemini-live/internal/external/gemini"
+	"github.com/o-ga09/interview-gemini-live/internal/external/r2"
 	"github.com/o-ga09/interview-gemini-live/internal/liveticket"
 	"github.com/o-ga09/interview-gemini-live/internal/logging"
 	"github.com/o-ga09/interview-gemini-live/internal/store"
@@ -31,6 +33,18 @@ const (
 	defaultLiveLocation = "us-central1"
 	defaultEvalModel    = "gemini-4-neon"
 )
+
+// storageFromEnv は R2 の環境変数から保存先を作る。未設定なら r2.Disabled。
+func storageFromEnv() (r2.Storage, error) {
+	cfg, err := r2.ConfigFromEnv()
+	if errors.Is(err, r2.ErrNotConfigured) {
+		return r2.Disabled{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r2.NewClient(cfg, nil)
+}
 
 // Serve は環境変数から組み立てた Server で、ハンドラ h(例: (*api.Server).CreateSession)に 1 リクエストを処理させる。
 // app/api/**/route.go の各メソッド関数から呼ぶ。Go Route Handler は全ルートが 1 プロセスで動くため、
@@ -75,6 +89,12 @@ func defaultServer(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 録音(F-12)の保存先。R2 が未設定なら録音は使えない(それ以外の機能は動く)。一部だけ設定されていたら起動に失敗させる。
+	storage, err := storageFromEnv()
+	if err != nil {
+		_ = db.Close(g)
+		return nil, err
+	}
 	// 認証情報が未設定でもサーバーは起動する。Gemini を使う API(セッション作成・評価生成)だけが失敗する。
 	vertex := gemini.VertexConfig{
 		ProjectID:    os.Getenv(envGCPProjectID),
@@ -82,7 +102,7 @@ func defaultServer(ctx context.Context) (*Server, error) {
 		LiveLocation: envOr(envGCPLiveLocation, defaultLiveLocation),
 	}
 	client := gemini.NewVertex(vertex, gcpauth.New(gcpauth.ConfigFromEnv(), nil), "", nil)
-	s := NewServer(store.New(g, store.WithCipher(cipher)), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv())
+	s := NewServer(store.New(g, store.WithCipher(cipher)), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv(), WithStorage(storage))
 	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。
 	if err := s.SyncStandardSkills(ctx); err != nil {
 		_ = db.Close(g)

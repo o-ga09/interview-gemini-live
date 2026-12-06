@@ -19,6 +19,8 @@ type CleanupResponse struct {
 	RetentionDays   int    `json:"retentionDays"`
 	Cutoff          string `json:"cutoff"`
 	DeletedSessions int    `json:"deletedSessions"`
+	// DeletedRecordings は、保存期限(expires_at)を過ぎて削除した録音の数(セッションごと消えたものは含まない)。
+	DeletedRecordings int `json:"deletedRecordings"`
 }
 
 // Cleanup は保存期間(RETENTION_DAYS)を過ぎたセッションを削除する(ADR-0012 の C2)。
@@ -34,16 +36,18 @@ func (s *Server) Cleanup(c *echo.Context) error {
 		return errUnauthorized(msgUnauthorized)
 	}
 	cutoff := s.now().AddDate(0, 0, -s.cfg.RetentionDays)
-	deleted, keys, err := s.store.DeleteSessionsBefore(c.Request().Context(), cutoff)
+	ctx := c.Request().Context()
+	deleted, keys, err := s.store.DeleteSessionsBefore(ctx, cutoff)
 	if err != nil {
 		return err
 	}
-	if len(keys) > 0 {
-		// 録音オブジェクト(R2)の削除は未実装(録音機能 #17)。DB の行は消えたため件数だけ残す。
-		s.log.Warn("recording objects remain in object storage", "count", len(keys))
+	s.deleteObjects(ctx, keys)
+	expired, err := s.deleteExpiredRecordings(ctx)
+	if err != nil {
+		return err
 	}
-	s.log.Info("expired sessions deleted", "count", deleted, "retentionDays", s.cfg.RetentionDays)
+	s.log.Info("expired sessions deleted", "count", deleted, "recordings", expired, "retentionDays", s.cfg.RetentionDays)
 	return c.JSON(http.StatusOK, CleanupResponse{
-		RetentionDays: s.cfg.RetentionDays, Cutoff: cutoff.Format(time.RFC3339), DeletedSessions: deleted,
+		RetentionDays: s.cfg.RetentionDays, Cutoff: cutoff.Format(time.RFC3339), DeletedSessions: deleted, DeletedRecordings: expired,
 	})
 }

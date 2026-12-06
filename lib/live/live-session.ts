@@ -21,6 +21,8 @@ export interface AudioIO {
   setMicEnabled(enabled: boolean): void;
   /** 再生を止める/進める。 */
   setPaused(paused: boolean): void;
+  /** 録音を止めて、録音した音声を返す(録音していない・できないなら null)。省略可(録音に対応しない実装) */
+  stopRecording?(): Promise<Blob | null>;
   close(): void;
 }
 
@@ -111,6 +113,11 @@ export class LiveSession implements LiveConnection {
     this.deps.audio.clearPlayback();
     // 面接官が話していないときに遮っても、次の発話を捨てない
     if (this.interviewerSpeaking) this.suppressAudio = true;
+  }
+
+  /** 録音を止めて、録音した音声を返す。close() の前に呼ぶ。 */
+  async stopRecording(): Promise<Blob | null> {
+    return (await this.deps.audio.stopRecording?.()) ?? null;
   }
 
   /** 接続エラーからの再試行(待ち時間を最初からやり直す)。 */

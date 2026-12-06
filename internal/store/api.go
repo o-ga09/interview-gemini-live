@@ -146,3 +146,23 @@ func (s *Store) DeleteSessionsBefore(ctx context.Context, before time.Time) (del
 	}
 	return deleted, objectKeys, nil
 }
+
+// GetRecordingBySession はセッションの録音を返す(無ければ ErrNotFound)。アップロード前のものも返す。
+func (s *Store) GetRecordingBySession(ctx context.Context, sessionID string) (Recording, error) {
+	var r Recording
+	err := s.q(ctx).Take(&r, "session_id = ?", sessionID).Error
+	return r, mapErr(err)
+}
+
+// MarkRecordingUploaded はアップロード完了を記録する。
+func (s *Store) MarkRecordingUploaded(ctx context.Context, id string, at time.Time) (Recording, error) {
+	var out []Recording
+	res := s.q(ctx).Raw(`UPDATE recordings SET uploaded_at = ? WHERE id = ? RETURNING *`, at, id).Scan(&out)
+	if res.Error != nil {
+		return Recording{}, mapErr(res.Error)
+	}
+	if len(out) == 0 {
+		return Recording{}, ErrNotFound
+	}
+	return out[0], nil
+}

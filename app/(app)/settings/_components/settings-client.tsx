@@ -45,7 +45,8 @@ export function SettingsClient() {
               <>
                 <strong>保存するもの:</strong>{" "}
                 プロフィール、自作スキル、評価結果、面接の記録(日時・スキル)。
-                文字起こしは「練習の設定」でオンにしたときだけ保存します。 保存期間(既定 180
+                文字起こしと録音は「練習の設定」でオンにしたときだけ保存します(録音は Cloudflare R2
+                の非公開バケットに保存し、あなただけが再生できます)。 保存期間(既定 180
                 日)を過ぎた面接の記録は毎日自動で削除されます(個別の削除もできます)。
               </>,
               <>
@@ -69,7 +70,7 @@ export function SettingsClient() {
           />
           <SettingToggleRow
             label="練習音声を録音して保存する"
-            description="オフのとき、音声は保存されません(録音の保存は未対応)。"
+            description="オンのとき、面接中の音声(あなたと面接官)を録音して保存します。履歴の詳細で再生・削除でき、保存期間(既定 180 日)を過ぎると自動で削除されます。オフのときは音声を保存しません。"
             checked={settings.recordAudio}
             onCheckedChange={(recordAudio) => update({ recordAudio })}
           />

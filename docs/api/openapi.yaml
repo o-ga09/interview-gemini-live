@@ -174,6 +174,87 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/sessions/{id}/recording:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: createRecording
+      summary: 録音のアップロードを始める(F-12)
+      description: |
+        終了したセッションの練習音声を保存するため、録音のメタデータを作り、**R2 への直接アップロード用の署名付き URL**(HTTP PUT)を返す。
+        音声はサーバーを経由しない。ブラウザが `uploadUrl` に PUT し、成功したら `POST …/recording/complete` で知らせる。
+        保存期限(`expiresAt`)は文字起こしと同じ保存期間(`RETENTION_DAYS`)。アップロードが完了していない録音は、作り直せる。
+        R2 が未設定の構成では 503。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecordingRequest"
+      responses:
+        "201":
+          description: アップロード URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateRecordingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [sessions]
+      operationId: getRecording
+      summary: 録音の再生 URL を返す(F-12)
+      description: 署名付き URL(HTTP GET。短時間だけ有効)を返す。録音が無い、またはアップロードが完了していなければ 404。
+      responses:
+        "200":
+          description: 再生 URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recording"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [sessions]
+      operationId: deleteRecording
+      summary: 録音を削除する(F-12)
+      description: R2 のオブジェクトと DB の行を削除する。オブジェクトを消せなかったときは行を残す(再試行できる)。
+      responses:
+        "204":
+          description: 削除した
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/sessions/{id}/recording/complete:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [sessions]
+      operationId: completeRecording
+      summary: 録音のアップロード完了を知らせる(F-12)
+      description: 以後、`GET …/recording` で再生できる。
+      responses:
+        "204":
+          description: 記録した
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/sessions/{id}/evaluation:
     parameters:
       - $ref: "#/components/parameters/SessionId"
@@ -576,6 +657,15 @@ components:
           example:
             code: upstream_error
             message: トークンの発行に失敗しました。時間をおいて再試行してください。
+    Unavailable:
+      description: 録音の保存先(R2)が設定されていない構成
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: unavailable
+            message: 録音の保存先が設定されていません。
     InternalError:
       description: 予期しない内部エラー(詳細は返さない)
       content:
@@ -599,6 +689,7 @@ components:
             - conflict
             - unprocessable
             - upstream_error
+            - unavailable
             - internal_error
         message:
           type: string
@@ -658,6 +749,44 @@ components:
         jobSummary:
           type: string
           description: 求人要約
+    CreateRecordingRequest:
+      type: object
+      properties:
+        contentType:
+          type: string
+          enum: [audio/webm, audio/mp4, audio/ogg]
+          default: audio/webm
+          description: ブラウザの MediaRecorder が作った形式
+    CreateRecordingResponse:
+      type: object
+      required: [id, uploadUrl, contentType, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        uploadUrl:
+          type: string
+          format: uri
+          description: R2 への直接アップロード用の署名付き URL(HTTP PUT。30 分有効)。秘密情報として扱い、ログに出さない
+        contentType:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+          description: 保存期限(これを過ぎると定期削除で消える)
+    Recording:
+      type: object
+      required: [url, contentType, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: 再生用の署名付き URL(HTTP GET。1 時間有効)
+        contentType:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
     ImportProfileRequest:
       type: object
       required: [mimeType, data]

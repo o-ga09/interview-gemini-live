@@ -117,3 +117,10 @@ type ImportProfileRequest struct {
 	MimeType string `json:"mimeType" validate:"required,oneof=application/pdf text/plain text/markdown"`
 	Data     string `json:"data" validate:"required"`
 }
+
+// ---- recording(F-12) ----
+
+// CreateRecordingRequest は録音のアップロードの開始。contentType はブラウザの MediaRecorder が作る形式(省略時は audio/webm)。
+type CreateRecordingRequest struct {
+	ContentType string `json:"contentType" validate:"omitempty,oneof=audio/webm audio/mp4 audio/ogg"`
+}

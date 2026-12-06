@@ -330,17 +330,25 @@ func (s *Store) LatestEvaluation(ctx context.Context, sessionID string) (Evaluat
 // ---- Recording ----
 
 type Recording struct {
-	ID        string    `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
-	SessionID string    `json:"sessionId"`
-	ObjectKey string    `json:"objectKey"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	CreatedAt time.Time `json:"createdAt" gorm:"default:now();autoCreateTime:false"`
+	ID          string    `json:"id" gorm:"primaryKey;default:gen_random_uuid()"`
+	SessionID   string    `json:"sessionId"`
+	ObjectKey   string    `json:"objectKey"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	ContentType string    `json:"contentType" gorm:"default:audio/webm"`
+	// UploadedAt はブラウザがアップロード完了を知らせた時刻。NULL の間は再生できない。
+	UploadedAt *time.Time `json:"uploadedAt"`
+	CreatedAt  time.Time  `json:"createdAt" gorm:"default:now();autoCreateTime:false"`
 }
 
 func (Recording) TableName() string { return "recordings" }
 
 func (s *Store) CreateRecording(ctx context.Context, sessionID, objectKey string, expiresAt time.Time) (Recording, error) {
-	row := Recording{SessionID: sessionID, ObjectKey: objectKey, ExpiresAt: expiresAt}
+	return s.CreateRecordingWithType(ctx, sessionID, objectKey, "audio/webm", expiresAt)
+}
+
+// CreateRecordingWithType は録音のメタデータを作る。1 セッションに 2 件目は ErrConflict。
+func (s *Store) CreateRecordingWithType(ctx context.Context, sessionID, objectKey, contentType string, expiresAt time.Time) (Recording, error) {
+	row := Recording{SessionID: sessionID, ObjectKey: objectKey, ContentType: contentType, ExpiresAt: expiresAt}
 	if err := s.q(ctx).Create(&row).Error; err != nil {
 		return Recording{}, mapErr(err)
 	}
