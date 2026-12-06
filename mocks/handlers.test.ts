@@ -285,3 +285,19 @@ describe("skills export/import", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("profile import", () => {
+  it("書類から下書きを返し、保存はしない", async () => {
+    const before = await (await call("GET", "/api/profile")).text();
+    const res = await call("POST", "/api/profile/import", { mimeType: "text/plain", data: "5pS" });
+    expect(res.status).toBe(200);
+    const draft = await res.json();
+    expect(draft.workHistory[0]).toMatchObject({ company: "株式会社サンプル", to: null });
+    expect(await (await call("GET", "/api/profile")).text()).toBe(before);
+  });
+
+  it("対応しない形式は 400", async () => {
+    const res = await call("POST", "/api/profile/import", { mimeType: "image/png", data: "x" });
+    expect(res.status).toBe(400);
+  });
+});

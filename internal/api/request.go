@@ -109,3 +109,11 @@ type ImportSkillsRequest struct {
 	ExportedAt string              `json:"exportedAt" validate:"omitempty,max=40"`
 	Skills     []SkillTransferItem `json:"skills" validate:"required,max=100,dive"`
 }
+
+// ---- profile import(F-11) ----
+
+// ImportProfileRequest は応募書類のファイル。data は base64(標準)。
+type ImportProfileRequest struct {
+	MimeType string `json:"mimeType" validate:"required,oneof=application/pdf text/plain text/markdown"`
+	Data     string `json:"data" validate:"required"`
+}

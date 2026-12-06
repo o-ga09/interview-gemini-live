@@ -271,6 +271,34 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/profile/import:
+    post:
+      tags: [profile]
+      operationId: importProfile
+      summary: 応募書類からプロフィールの下書きを作る(F-11)
+      description: |
+        職務経歴書などのファイル(PDF・テキスト・Markdown。2.5 MB まで)を Gemini に送ってプロフィールの項目を読み取り、
+        `PUT /api/profile` と同じ形で返す。**書類も結果も保存しない**(保存は利用者が確認して `PUT /api/profile`)。
+        氏名・連絡先・住所などの個人を特定する情報は読み取らない。書類・結果はログに出さない。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportProfileRequest"
+      responses:
+        "200":
+          description: 読み取った下書き(未保存)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileInput"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/skills:
     get:
       tags: [skills]
@@ -630,6 +658,17 @@ components:
         jobSummary:
           type: string
           description: 求人要約
+    ImportProfileRequest:
+      type: object
+      required: [mimeType, data]
+      properties:
+        mimeType:
+          type: string
+          enum: [application/pdf, text/plain, text/markdown]
+        data:
+          type: string
+          format: byte
+          description: ファイルの内容(base64)。元のファイルは 2.5 MB まで(テキストは UTF-8)。
     ProfileInput:
       type: object
       description: |

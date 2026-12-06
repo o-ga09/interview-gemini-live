@@ -5,6 +5,7 @@ import type {
   CreateSessionRequest,
   CreateSessionResponse,
   CreateSkillRequest,
+  ImportProfileRequest,
   Evaluation,
   ImportSkillsResult,
   Profile,
@@ -74,6 +75,9 @@ export const api = {
     get: () => orNull(request<Profile>("GET", "/api/profile")),
     save: (input: ProfileInput) => request<Profile>("PUT", "/api/profile", input),
     remove: () => request<void>("DELETE", "/api/profile"),
+    /** 書類から読み取った下書き。保存はされない(保存は save) */
+    import: (file: ImportProfileRequest) =>
+      request<ProfileInput>("POST", "/api/profile/import", file),
   },
   skills: {
     list: async () => (await request<{ items: Skill[] }>("GET", "/api/skills")).items,

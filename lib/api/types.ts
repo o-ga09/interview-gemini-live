@@ -40,6 +40,9 @@ export type ProfileInput = {
 
 export type Profile = ProfileInput & { id: string; createdAt: string; updatedAt: string };
 
+/** 応募書類のファイル(F-11)。data は base64 */
+export type ImportProfileRequest = { mimeType: string; data: string };
+
 export type Skill = {
   id: string;
   slug: string;

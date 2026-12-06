@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/lib/api/client";
+import { bytesToBase64, checkImportFile } from "@/lib/profile-import";
 import type { Profile } from "@/lib/api/types";
 import {
   type ProfileForm,
@@ -20,6 +21,10 @@ import { errorMessage } from "./resource";
 export function useProfileEditor(profile: Profile | null) {
   const client = useQueryClient();
   const [form, setForm] = useState<ProfileForm>(() => formFromProfile(profile));
+  // 保存時に学歴の元データを保つための基準。書類を取り込んだら、その内容に差し替える。
+  const [base, setBase] = useState<Profile | null>(profile);
+  const [imported, setImported] = useState(false);
+  const [importProblem, setImportProblem] = useState<string | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -30,6 +35,14 @@ export function useProfileEditor(profile: Profile | null) {
   const removeMutation = useMutation({
     mutationFn: () => api.profile.remove(),
     onSuccess: () => client.setQueryData(queryKeys.profile, null),
+  });
+  const importMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const check = checkImportFile(file);
+      if (!check.ok) throw new Error(check.message);
+      const data = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+      return api.profile.import({ mimeType: check.mimeType, data });
+    },
   });
   const failure = saveMutation.error ?? removeMutation.error;
 
@@ -46,6 +59,11 @@ export function useProfileEditor(profile: Profile | null) {
     pending: saveMutation.isPending || removeMutation.isPending,
     /** 入力の誤り、または API のエラー */
     problem: invalid ?? (failure ? errorMessage(failure) : null),
+    /** 書類の取り込みの状態(フォームを置き換えたあと、保存するまでは反映されない) */
+    importing: importMutation.isPending,
+    imported,
+    importProblem:
+      importProblem ?? (importMutation.error ? errorMessage(importMutation.error) : null),
     confirmingDelete,
 
     setField(patch: Partial<Omit<ProfileForm, "workHistory">>) {
@@ -65,7 +83,7 @@ export function useProfileEditor(profile: Profile | null) {
     },
 
     async save() {
-      const result = inputFromForm(form, profile);
+      const result = inputFromForm(form, base);
       if (!result.ok) {
         setInvalid(result.message);
         setSaved(false);
@@ -78,6 +96,22 @@ export function useProfileEditor(profile: Profile | null) {
         setSaved(true);
       } catch {
         // エラーは saveMutation.error として problem に出る
+      }
+    },
+
+    async importFile(file: File) {
+      setImportProblem(null);
+      setImported(false);
+      try {
+        const draft = await importMutation.mutateAsync(file);
+        const next: Profile = { id: profile?.id ?? "", createdAt: "", updatedAt: "", ...draft };
+        setBase(next);
+        setForm(formFromProfile(next));
+        setSaved(false);
+        setInvalid(null);
+        setImported(true);
+      } catch {
+        // エラーは importMutation.error として importProblem に出る
       }
     },
 

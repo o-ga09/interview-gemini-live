@@ -250,6 +250,33 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  // F-11: 応募書類からの取り込み(保存はしない。固定の下書きを返す)
+  http.post("*/api/profile/import", async ({ request }) => {
+    const body = await readJson(request);
+    if (
+      !body ||
+      !["application/pdf", "text/plain", "text/markdown"].includes(String(body.mimeType)) ||
+      !isNonEmpty(body.data)
+    ) {
+      return fail("invalid_request", "mimeType, data を正しく指定してください。");
+    }
+    return HttpResponse.json({
+      workHistory: [
+        {
+          company: "株式会社サンプル",
+          role: "バックエンドエンジニア",
+          from: "2019-04",
+          to: null,
+          achievements: ["API の応答時間を 40% 改善"],
+        },
+      ],
+      skills: ["Go", "TypeScript", "PostgreSQL"],
+      education: [{ school: "サンプル大学", field: "情報工学", graduatedOn: "2019-03" }],
+      target: {},
+      selfPr: "書類から読み取った自己 PR のサンプルです。",
+    });
+  }),
+
   // ---- skills ----
   http.get("*/api/skills", ({ request }) => {
     const kind = new URL(request.url).searchParams.get("kind");
