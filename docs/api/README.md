@@ -11,7 +11,7 @@
 >
 > 実装時の補足(仕様に書かれていない点の判断):
 >
-> - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-4-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008)。一覧と設定手順は [deploy.md](../deploy.md)。
+> - 環境変数: `DATABASE_URL`(必須)。Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶため API キーは使わず、`GCP_PROJECT_ID` / `GCP_PROJECT_NUMBER` / `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` / `GCP_SERVICE_ACCOUNT_EMAIL` を使う(未設定でもプロフィール・スキル等は動く。評価生成は 502)。`LIVE_TICKET_SECRET`(未設定だと `POST /api/sessions` が 500)、`GEMINI_LIVE_MODEL`(既定 `gemini-3.8-live`)、`GEMINI_EVAL_MODEL`(既定 `gemini-4-neon`。ADR-0008)。一覧と設定手順は [deploy.md](../deploy.md)。
 > - 標準スキル(`hr-general` / `tech-interview` / `pressure`)は `internal/skill/standard` に同梱し、プロセスの最初のリクエストで DB に同期する(内容が変わると新バージョン)。自作スキルの作成・更新時は `body` をスキル定義([ADR-0014](../adr/0014-skill-definition-format.md))として検証し、違反は 400(メッセージは `body: ` で始まる)。
 > - 文字起こしの保存は opt-in(仕様 §7)。設定はこのブラウザの localStorage(S-8)で、サーバーには持たない。`POST /api/sessions/{id}/transcript` は受け取った `turns` をそのまま保存するので、保存しないときはクライアントが `turns: []`(終了の記録だけ)を送る。
 > - `DELETE /api/skills/{id}` は slug の全バージョンを削除する。いずれかのバージョンがセッションから参照されていれば 409。
@@ -106,7 +106,7 @@ sequenceDiagram
 // request
 { "skillId": "0b7b6a0e-...", "profileScope": ["workHistory", "target"] }
 // 201
-{ "sessionId": "c1d2e3f4-...", "token": "v1.c1d2e3f4-....<署名>", "model": "gemini-4-live", "expiresAt": "2026-12-05T02:00:00Z" }
+{ "sessionId": "c1d2e3f4-...", "token": "v1.c1d2e3f4-....<署名>", "model": "gemini-3.8-live", "expiresAt": "2026-12-05T02:00:00Z" }
 ```
 
 - `profileScope` は面接官 AI に渡すプロフィール項目(`workHistory` / `skills` / `education` / `target` / `selfPr`)。省略は全項目、空配列はプロフィールを使わない。

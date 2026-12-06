@@ -22,13 +22,14 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | 名前 | 必須 | 設定先(Vercel の環境) | 内容 |
 |---|---|---|---|
 | `GCP_PROJECT_ID` | 必須 | Production / Preview | Vertex AI を呼ぶ GCP プロジェクトの ID。**請求先を設定したプロジェクト**にする([仕様 §7、Q10](requirements/03-specification.md)) |
-| `GCP_LOCATION` | 任意 | 同上 | Vertex AI のロケーション。省略時は `global` |
+| `GCP_LOCATION` | 任意 | 同上 | 評価生成(`GEMINI_EVAL_MODEL`)の Vertex AI ロケーション。省略時は `global` |
+| `GCP_LIVE_LOCATION` | 任意 | 同上 | Live API(`GEMINI_LIVE_MODEL`)のロケーション。省略時は `us-central1`。**`gemini-3.8-live` は `global` に無い**(`us` / `eu` マルチリージョン・`us-central1`・`asia-south1`)ため、`GCP_LOCATION` とは別にしている |
 | `GCP_PROJECT_NUMBER` | 必須 | 同上 | Workload Identity Pool を持つプロジェクトの**番号**(ID ではない) |
 | `GCP_WORKLOAD_IDENTITY_POOL_ID` / `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID` | 必須 | 同上 | Vercel の OIDC トークンを信頼する Pool / Provider の ID(§3.4) |
 | `GCP_SERVICE_ACCOUNT_EMAIL` | 必須 | 同上 | impersonate するサービスアカウント(`roles/aiplatform.user`)。**鍵ファイルは作らない** |
 | `LIVE_TICKET_SECRET` | 必須 | 同上 | Live プロキシ接続チケットの署名鍵(32 バイト以上。`openssl rand -base64 32`)。プロキシ(TypeScript)と Go で同じ値を使う。未設定でもサーバーは起動するが、`POST /api/sessions` が 500、`GET /api/live` が 500 になる |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview で Deployment Protection を使う場合 | Preview | プロキシから同じデプロイの内部 API を呼ぶためのバイパス値(§3.4)。Protection Bypass for Automation を有効にすると Vercel が設定する |
-| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-4-live`([ADR-0008](adr/0008-model-selection.md))。**Vertex AI のモデル ID を指定する**(AI Studio と名前が異なる場合がある) |
+| `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-3.8-live`(Vertex AI の Gemini Live API の推奨モデル・GA。[ADR-0008](adr/0008-model-selection.md))。**Vertex AI のモデル ID を指定する**(AI Studio の `gemini-4-live` は Vertex に無い)。`gemini-live-2.5-flash-native-audio` なども指定できる。Vercel の環境変数だけで切り替えられる。存在しない ID だと接続直後に上流が 1008(Publisher model … not found)で閉じ、画面は「面接官に接続できませんでした」になる |
 | `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
