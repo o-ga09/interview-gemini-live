@@ -40,6 +40,9 @@ export type ProfileInput = {
 
 export type Profile = ProfileInput & { id: string; createdAt: string; updatedAt: string };
 
+/** 応募書類のファイル(F-11)。data は base64 */
+export type ImportProfileRequest = { mimeType: string; data: string };
+
 export type Skill = {
   id: string;
   slug: string;
@@ -52,6 +55,21 @@ export type Skill = {
 };
 
 export type CreateSkillRequest = { slug: string; name: string; body: string };
+
+/** スキルのエクスポート/インポート(F-13)のファイル。 */
+export type SkillExport = {
+  format: "interview-skills";
+  version: 1;
+  exportedAt?: string;
+  skills: CreateSkillRequest[];
+};
+export type ImportSkillsResult = {
+  created: number;
+  updated: number;
+  unchanged: number;
+  /** 標準スキルと同じ slug のため取り込まなかったもの */
+  skipped: string[];
+};
 export type UpdateSkillRequest = { name: string; body: string };
 
 export type CreateSessionRequest = { skillId: string; profileScope?: ProfileScope[] };

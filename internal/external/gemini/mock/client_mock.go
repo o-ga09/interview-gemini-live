@@ -22,6 +22,9 @@ var _ gemini.Client = &ClientMock{}
 //			EvaluateFunc: func(ctx context.Context, in gemini.EvaluateInput) (gemini.EvaluateResult, error) {
 //				panic("mock out the Evaluate method")
 //			},
+//			ExtractProfileFunc: func(ctx context.Context, in gemini.ExtractProfileInput) (gemini.ProfileDraft, error) {
+//				panic("mock out the ExtractProfile method")
+//			},
 //			PrepareLiveFunc: func(ctx context.Context, in gemini.LiveInput) (gemini.LiveConnection, error) {
 //				panic("mock out the PrepareLive method")
 //			},
@@ -35,6 +38,9 @@ type ClientMock struct {
 	// EvaluateFunc mocks the Evaluate method.
 	EvaluateFunc func(ctx context.Context, in gemini.EvaluateInput) (gemini.EvaluateResult, error)
 
+	// ExtractProfileFunc mocks the ExtractProfile method.
+	ExtractProfileFunc func(ctx context.Context, in gemini.ExtractProfileInput) (gemini.ProfileDraft, error)
+
 	// PrepareLiveFunc mocks the PrepareLive method.
 	PrepareLiveFunc func(ctx context.Context, in gemini.LiveInput) (gemini.LiveConnection, error)
 
@@ -47,6 +53,13 @@ type ClientMock struct {
 			// In is the in argument value.
 			In gemini.EvaluateInput
 		}
+		// ExtractProfile holds details about calls to the ExtractProfile method.
+		ExtractProfile []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// In is the in argument value.
+			In gemini.ExtractProfileInput
+		}
 		// PrepareLive holds details about calls to the PrepareLive method.
 		PrepareLive []struct {
 			// Ctx is the ctx argument value.
@@ -55,8 +68,9 @@ type ClientMock struct {
 			In gemini.LiveInput
 		}
 	}
-	lockEvaluate    sync.RWMutex
-	lockPrepareLive sync.RWMutex
+	lockEvaluate       sync.RWMutex
+	lockExtractProfile sync.RWMutex
+	lockPrepareLive    sync.RWMutex
 }
 
 // Evaluate calls EvaluateFunc.
@@ -92,6 +106,42 @@ func (mock *ClientMock) EvaluateCalls() []struct {
 	mock.lockEvaluate.RLock()
 	calls = mock.calls.Evaluate
 	mock.lockEvaluate.RUnlock()
+	return calls
+}
+
+// ExtractProfile calls ExtractProfileFunc.
+func (mock *ClientMock) ExtractProfile(ctx context.Context, in gemini.ExtractProfileInput) (gemini.ProfileDraft, error) {
+	if mock.ExtractProfileFunc == nil {
+		panic("ClientMock.ExtractProfileFunc: method is nil but Client.ExtractProfile was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		In  gemini.ExtractProfileInput
+	}{
+		Ctx: ctx,
+		In:  in,
+	}
+	mock.lockExtractProfile.Lock()
+	mock.calls.ExtractProfile = append(mock.calls.ExtractProfile, callInfo)
+	mock.lockExtractProfile.Unlock()
+	return mock.ExtractProfileFunc(ctx, in)
+}
+
+// ExtractProfileCalls gets all the calls that were made to ExtractProfile.
+// Check the length with:
+//
+//	len(mockedClient.ExtractProfileCalls())
+func (mock *ClientMock) ExtractProfileCalls() []struct {
+	Ctx context.Context
+	In  gemini.ExtractProfileInput
+} {
+	var calls []struct {
+		Ctx context.Context
+		In  gemini.ExtractProfileInput
+	}
+	mock.lockExtractProfile.RLock()
+	calls = mock.calls.ExtractProfile
+	mock.lockExtractProfile.RUnlock()
 	return calls
 }
 

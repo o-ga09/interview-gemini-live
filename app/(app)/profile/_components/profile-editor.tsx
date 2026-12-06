@@ -9,6 +9,7 @@ import { Grid, Stack } from "@/components/common/stack";
 import { Text } from "@/components/common/text";
 import { TextLink } from "@/components/common/text-link";
 import { WorkHistoryFields } from "@/components/features/profile/work-history-fields";
+import { ProfileImportCard } from "@/components/features/profile/profile-import-card";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,16 @@ export function ProfileEditor({ profile }: ProfileEditorProps) {
       {editor.problem ? (
         <Alert tone="danger" title="保存できません。">
           {editor.problem}
+        </Alert>
+      ) : null}
+      {editor.imported ? (
+        <Alert tone="info" role="status" title="読み取った内容をフォームに入れました。">
+          まだ保存されていません。確認・修正して「保存する」を押してください。
+        </Alert>
+      ) : null}
+      {editor.importProblem ? (
+        <Alert tone="danger" title="書類を読み取れませんでした。">
+          {editor.importProblem}
         </Alert>
       ) : null}
       {editor.saved ? (
@@ -130,6 +141,7 @@ export function ProfileEditor({ profile }: ProfileEditorProps) {
         </Pane>
 
         <Pane size="aside">
+          <ProfileImportCard pending={editor.importing} onImport={editor.importFile} />
           <SectionCard title="このデータの扱い" tone="primary" compact>
             <Text size="sm">
               入力内容はあなた専用のデータベースに保存され、いつでも削除できます。

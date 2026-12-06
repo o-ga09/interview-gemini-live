@@ -92,3 +92,28 @@ type UsageQuery struct {
 type CreateEvaluationRequest struct {
 	Turns []TranscriptTurnInput `json:"turns" validate:"omitempty,max=5000,unique=Seq,dive"`
 }
+
+// ---- skills export / import(F-13) ----
+
+type SkillTransferItem struct {
+	Slug string `json:"slug" validate:"required,slug"`
+	Name string `json:"name" validate:"required,max=100"`
+	Body string `json:"body" validate:"required,max=20000"`
+}
+
+// ImportSkillsRequest はエクスポートしたファイルと同じ形。
+type ImportSkillsRequest struct {
+	Format  string `json:"format" validate:"required,eq=interview-skills"`
+	Version int    `json:"version" validate:"required,eq=1"`
+	// ExportedAt はエクスポート時刻(取り込みでは使わない)。
+	ExportedAt string              `json:"exportedAt" validate:"omitempty,max=40"`
+	Skills     []SkillTransferItem `json:"skills" validate:"required,max=100,dive"`
+}
+
+// ---- profile import(F-11) ----
+
+// ImportProfileRequest は応募書類のファイル。data は base64(標準)。
+type ImportProfileRequest struct {
+	MimeType string `json:"mimeType" validate:"required,oneof=application/pdf text/plain text/markdown"`
+	Data     string `json:"data" validate:"required"`
+}

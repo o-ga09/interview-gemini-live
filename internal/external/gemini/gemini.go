@@ -17,6 +17,8 @@ var ErrUpstream = errors.New("gemini upstream error")
 type Client interface {
 	// Evaluate は文字起こしを評価基準で採点する。
 	Evaluate(ctx context.Context, in EvaluateInput) (EvaluateResult, error)
+	// ExtractProfile は応募書類(PDF・テキスト)からプロフィールの下書きを取り出す(F-11)。保存はしない。
+	ExtractProfile(ctx context.Context, in ExtractProfileInput) (ProfileDraft, error)
 	// PrepareLive は Live API(WebSocket)へ接続するための URL・アクセストークン・setup メッセージを返す。
 	// 結果はサーバー内(Live プロキシ)だけで使い、ブラウザへ返さない。
 	PrepareLive(ctx context.Context, in LiveInput) (LiveConnection, error)

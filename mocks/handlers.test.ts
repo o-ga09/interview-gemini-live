@@ -251,3 +251,53 @@ describe("data", () => {
     });
   });
 });
+
+describe("skills export/import", () => {
+  const body = JSON.stringify({ type: "t", tone: "t", topics: ["a"], criteria: [] });
+
+  it("自作スキルだけを書き出し、同じ内容を取り込める(標準は書き出さない・上書きしない)", async () => {
+    await call("POST", "/api/skills", { slug: "mine", name: "自作", body });
+    const exported = await (await call("GET", "/api/skills/export")).json();
+    expect(exported).toMatchObject({ format: "interview-skills", version: 1 });
+    expect(exported.skills).toEqual([{ slug: "mine", name: "自作", body }]);
+
+    const standardSlug = (await (await call("GET", "/api/skills?kind=standard")).json()).items[0]
+      .slug;
+    const res = await call("POST", "/api/skills/import", {
+      ...exported,
+      skills: [
+        ...exported.skills,
+        { slug: "other", name: "別", body },
+        { slug: standardSlug, name: "乗っ取り", body },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      created: 1,
+      updated: 0,
+      unchanged: 1,
+      skipped: [standardSlug],
+    });
+  });
+
+  it("形式が違えば 400", async () => {
+    const res = await call("POST", "/api/skills/import", { format: "x", version: 1, skills: [] });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("profile import", () => {
+  it("書類から下書きを返し、保存はしない", async () => {
+    const before = await (await call("GET", "/api/profile")).text();
+    const res = await call("POST", "/api/profile/import", { mimeType: "text/plain", data: "5pS" });
+    expect(res.status).toBe(200);
+    const draft = await res.json();
+    expect(draft.workHistory[0]).toMatchObject({ company: "株式会社サンプル", to: null });
+    expect(await (await call("GET", "/api/profile")).text()).toBe(before);
+  });
+
+  it("対応しない形式は 400", async () => {
+    const res = await call("POST", "/api/profile/import", { mimeType: "image/png", data: "x" });
+    expect(res.status).toBe(400);
+  });
+});

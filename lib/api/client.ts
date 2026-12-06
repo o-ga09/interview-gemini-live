@@ -5,13 +5,16 @@ import type {
   CreateSessionRequest,
   CreateSessionResponse,
   CreateSkillRequest,
+  ImportProfileRequest,
   Evaluation,
+  ImportSkillsResult,
   Profile,
   ProfileInput,
   SaveTranscriptRequest,
   Session,
   SessionDetail,
   SessionList,
+  SkillExport,
   Skill,
   UpdateSkillRequest,
   Usage,
@@ -72,6 +75,9 @@ export const api = {
     get: () => orNull(request<Profile>("GET", "/api/profile")),
     save: (input: ProfileInput) => request<Profile>("PUT", "/api/profile", input),
     remove: () => request<void>("DELETE", "/api/profile"),
+    /** 書類から読み取った下書き。保存はされない(保存は save) */
+    import: (file: ImportProfileRequest) =>
+      request<ProfileInput>("POST", "/api/profile/import", file),
   },
   skills: {
     list: async () => (await request<{ items: Skill[] }>("GET", "/api/skills")).items,
@@ -80,6 +86,8 @@ export const api = {
     update: (id: string, input: UpdateSkillRequest) =>
       request<Skill>("PUT", `/api/skills/${id}`, input),
     remove: (id: string) => request<void>("DELETE", `/api/skills/${id}`),
+    export: () => request<SkillExport>("GET", "/api/skills/export"),
+    import: (file: SkillExport) => request<ImportSkillsResult>("POST", "/api/skills/import", file),
   },
   sessions: {
     list: (limit = 100) => request<SessionList>("GET", `/api/sessions?limit=${limit}`),

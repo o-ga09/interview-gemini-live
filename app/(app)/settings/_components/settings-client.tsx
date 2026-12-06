@@ -50,7 +50,8 @@ export function SettingsClient() {
               </>,
               <>
                 <strong>外部へ送信するもの:</strong> 面接中の音声とプロフィールの要約が
-                Google(Gemini API)へ送られます。
+                Google(Gemini
+                API)へ送られます。「応募書類から取り込む」で選んだファイルも読み取りのために送られますが、保存はしません。
               </>,
               <>
                 <strong>共有:</strong> 他の人へ共有する機能はありません。
