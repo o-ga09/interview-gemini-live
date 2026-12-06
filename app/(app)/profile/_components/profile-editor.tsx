@@ -156,6 +156,15 @@ export function ProfileEditor({ profile }: ProfileEditorProps) {
       </Split>
 
       <ConfirmDialog
+        open={editor.confirmingImport}
+        tone="primary"
+        title="入力中の内容を置き換えますか?"
+        description="書類から読み取った内容で、いまフォームに入力している内容を置き換えます。保存するまでは元に戻せません(ページを読み込み直すと、保存済みの内容に戻ります)。"
+        confirmLabel="置き換える"
+        onConfirm={editor.confirmImport}
+        onCancel={editor.cancelImport}
+      />
+      <ConfirmDialog
         open={editor.confirmingDelete}
         title="プロフィールを削除しますか?"
         description="入力した経歴と志望先が消えます。元に戻せません。"

@@ -13,7 +13,8 @@ function download(name: string, text: string) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  // クリック直後に解放すると、ブラウザによってはダウンロードが始まる前に URL が無効になる。
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** スキルのエクスポート/インポート(F-13)。結果は notice(成功)と error(失敗)で返す。 */
