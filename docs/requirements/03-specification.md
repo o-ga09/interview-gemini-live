@@ -162,7 +162,7 @@ sequenceDiagram
 | Evaluation | sessionId, 基準別スコア/コメント, 総評, 生成方法 |
 | Recording(採用時のみ) | sessionId, R2 のオブジェクトキー, 保存期限 |
 
-DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化と保存期間は未実装(推奨案を Issue [#44](https://github.com/o-ga09/interview-gemini-live/issues/44)・[#45](https://github.com/o-ga09/interview-gemini-live/issues/45) で扱う。§9 Q2)。方針案は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)。
+DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールなど個人情報を含む列の暗号化は未実装(Issue [#45](https://github.com/o-ga09/interview-gemini-live/issues/45)。§9 Q2)。保存期間は既定 180 日で、過ぎたセッションを日次で自動削除する(Issue [#44](https://github.com/o-ga09/interview-gemini-live/issues/44))。方針案は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md)。
 
 ## 6. スキル機構
 
@@ -211,6 +211,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 | 文字起こし | 保存は opt-in(設定「文字起こしを保存する」、既定はオフ。S-8)。保存しない場合はセッション中のメモリのみ(評価の生成にだけ渡し、保存しない)。保存する場合もユーザーが個別/一括で削除可能。既定はオフ(ADR-0016) |
 | プロフィール | Neon に保存。削除機能を提供 |
 | ログ | 個人情報・音声・文字起こし本文をアプリログに出さない(NF-9)。構造化ログ(JSON)で、`internal/logging` が本文・プロフィール・トークンなどの属性を遮断し、メールアドレス・電話番号・API キー・認証情報入り URL などの値を伏せる。出すのはメソッド・パス・ステータス・所要時間・リクエスト ID と、利用量の数値だけ(ただし自由文に含まれる氏名などは検出できないため、本文をログに渡さないことが前提) |
+| 保存期間 | セッション(文字起こし・評価・プロフィールのスナップショット)は開始から既定 180 日(`RETENTION_DAYS`)で、日次の定期削除(Vercel Cron → `GET /api/internal/cleanup`、`CRON_SECRET` で認証)が削除する。プロフィール本体・自作スキルは対象外。Neon の履歴ウィンドウ(Free 6 時間〜)の間は復元可能なデータが残る(deploy.md §3.7) |
 | 全データ削除 | S-8 の「すべてのデータを削除」(`DELETE /api/data?confirm=delete-all`)で、プロフィール・自作スキル・セッション(文字起こし・評価・プロフィールのスナップショット・録音メタデータを含む)を 1 トランザクションで削除する。標準スキルは残す。**R2 上の録音オブジェクトは消えない**(録音採用時に R2 の削除を実装する。削除した録音の件数は警告ログに残る)。**Neon のバックアップ・PITR に残るかは未確認** |
 | 利用者 | 本人のみ(個人利用)。他人のデータは扱わない |
 | Google 側の取扱い | 公式の料金ページ上、Gemini 4 Live は「製品改善への利用(Used to improve our products)」が Free tier では **Yes**、Paid tier では **No** と記載。個人情報を送るため **Paid tier(請求先設定済みプロジェクト)のキーだけを `GEMINI_API_KEY` に設定する運用を提案**する([ADR-0015](../adr/0015-gemini-paid-tier-and-usage-limits.md)、オーナー確認前)。コードからキーの tier は判別できない。保持期間など詳細な規約は未確認 |
@@ -228,7 +229,7 @@ DB は Neon(Postgres。ADR-0010)。文字起こし本文・プロフィールな
 解消済み(オーナー回答): 対象は本人(主に転職面接)/日本語のみ/音声対話必須/個人利用/API 料金は本人負担/評価は本人の振り返りのみ。デプロイは Vercel、DB は Neon(Postgres、Vercel Marketplace)、オブジェクトは Cloudflare R2。PoC(#2、#3)は不要として初期実装に入る。
 
 - Q1.(実装済み: Google ログイン + 許可メールアドレス 1 件。[ADR-0013](../adr/0013-google-login-single-owner.md))個人利用でも公開 URL になる以上、アクセス制御は必要か。**ユーザーアカウントは作らない**前提での最小構成。
-- Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。暗号化・保存期間は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ、未決定)DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
+- Q2.(一部対応: スキーマ・接続方式は実装済み [ADR-0011](../adr/0011-neon-connection-and-migrations.md)。全データ削除(`DELETE /api/data`)も実装済み。保存期間は 180 日・日次の自動削除で決定・実装済み(Issue #44)。暗号化は [ADR-0012](../adr/0012-personal-data-retention-and-snapshot.md) に案のみ(Issue #45、Could))DB のスキーマ、個人情報列の暗号化、文字起こし・プロフィールの保存期間・削除手順。Neon の接続方法(Go ドライバ、プーリング)・プラン(Issue #6)。
 - Q3.(案 B で実装済み・ADR-0016)評価生成は案A(同一セッション)か案B(別呼び出し)か。案B の場合、`gemini-4-neon`(テキスト出力)を使う提案でよいか。
 - Q4.(Go の Vercel 本番での実行は確認済み。POST・動的ルート・環境変数・ストリーミングも実装で確認、WebSocket は Go 非対応のため TypeScript で実装。[ADR-0002](../adr/0002-nextjs-with-go-route-handlers.md))関数の最大実行時間・コールドスタートも確認済み(オーナー)。
 - Q5.(解消: 案 B(サーバープロキシ)を 2026-12-05 にオーナーが決定し、実装済み。[ADR-0005](../adr/0005-live-api-connection-and-auth.md))サーバー側録音の要否は Q7 に従う。

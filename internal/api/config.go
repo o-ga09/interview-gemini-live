@@ -32,6 +32,10 @@ func ConfigFromEnv() (Config, error) {
 		}
 		cfg.AlertRatio = r
 	}
+	if cfg.RetentionDays, err = retentionDaysFromEnv(); err != nil {
+		return Config{}, err
+	}
+	cfg.CronSecret = os.Getenv(envCronSecret)
 	return cfg, nil
 }
 
@@ -46,4 +50,26 @@ func minutesFromEnv(key string) (time.Duration, error) {
 		return 0, errors.New(key + " must be a positive integer (minutes)")
 	}
 	return time.Duration(n) * time.Minute, nil
+}
+
+// 保存期間・定期削除の環境変数(ADR-0012 の C2、Issue #44)。
+const (
+	envRetentionDays = "RETENTION_DAYS"
+	envCronSecret    = "CRON_SECRET"
+
+	// defaultRetentionDays は文字起こし・評価・プロフィールのスナップショットを含むセッションの既定の保存日数。
+	defaultRetentionDays = 180
+)
+
+// retentionDaysFromEnv は保存日数(正の整数)。未設定なら既定(180 日)。
+func retentionDaysFromEnv() (int, error) {
+	s := os.Getenv(envRetentionDays)
+	if s == "" {
+		return defaultRetentionDays, nil
+	}
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil || n < 1 {
+		return 0, errors.New(envRetentionDays + " must be a positive integer (days)")
+	}
+	return int(n), nil
 }

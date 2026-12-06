@@ -112,3 +112,23 @@ func (s *Store) ListSessionUsage(ctx context.Context, from, to time.Time, limit 
 		Scan(&out).Error
 	return out, err
 }
+
+// DeleteSessionsBefore は before より前に開始したセッションを、文字起こし・評価・録音メタデータ・プロフィールの
+// スナップショットごと削除する(保存期間の自動削除)。R2 上の録音オブジェクトは DB の外なので、
+// 削除した録音のオブジェクトキーを返す(DeleteAll と同じ)。
+func (s *Store) DeleteSessionsBefore(ctx context.Context, before time.Time) (deleted int, objectKeys []string, err error) {
+	err = s.q(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw(`DELETE FROM recordings
+			WHERE session_id IN (SELECT id FROM sessions WHERE started_at < ?)
+			RETURNING object_key`, before).Scan(&objectKeys).Error; err != nil {
+			return err
+		}
+		res := tx.Exec(`DELETE FROM sessions WHERE started_at < ?`, before)
+		deleted = int(res.RowsAffected)
+		return res.Error
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	return deleted, objectKeys, nil
+}

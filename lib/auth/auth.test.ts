@@ -23,6 +23,7 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/auth/callback/google")).toBe(true);
     expect(isPublicPath("/api/health")).toBe(true);
     expect(isPublicPath("/api/internal/live-setup")).toBe(true);
+    expect(isPublicPath("/api/internal/cleanup")).toBe(true);
     expect(isPublicPath("/")).toBe(false);
     expect(isPublicPath("/api/sessions")).toBe(false);
   });
@@ -30,6 +31,7 @@ describe("isPublicPath", () => {
   it("Live プロキシ本体(/api/live)と他の内部パスはログインが必要", () => {
     expect(isPublicPath("/api/live")).toBe(false);
     expect(isPublicPath("/api/internal/other")).toBe(false);
+    expect(isPublicPath("/api/internal/cleanup/extra")).toBe(false);
     expect(isPublicPath("/api/internal/live-setup/extra")).toBe(false);
   });
 });

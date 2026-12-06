@@ -34,6 +34,11 @@ type Config struct {
 	MonthlyLimit time.Duration
 	// AlertRatio は MonthlyLimit に対するアラート比率(0〜1)。0 なら既定値。
 	AlertRatio float64
+	// RetentionDays はセッション(文字起こし・評価・プロフィールのスナップショット)の保存日数。0 なら既定(180 日)。
+	// 開始からこの日数を過ぎたセッションを、定期ジョブ(GET /api/internal/cleanup)が削除する。
+	RetentionDays int
+	// CronSecret は定期ジョブの認証に使う共有鍵(Vercel Cron が Authorization: Bearer で送る)。空なら定期ジョブは動かない。
+	CronSecret string
 	// Now は現在時刻(テスト用に差し替える)。nil なら time.Now。
 	Now func() time.Time
 }
@@ -56,6 +61,9 @@ type Handler func(*Server, *echo.Context) error
 func NewServer(st *store.Store, g gemini.Client, ticket *liveticket.Signer, cfg Config, log *slog.Logger) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.RetentionDays == 0 {
+		cfg.RetentionDays = defaultRetentionDays
 	}
 	if cfg.AlertRatio == 0 {
 		cfg.AlertRatio = defaultAlertRatio

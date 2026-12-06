@@ -96,6 +96,17 @@ Vercel 上の Go Route Handler はリクエストヘッダー `x-vercel-oidc-tok
 | 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
 | 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は確認済み(オーナー) |
 
+### 3.7 保存期間と自動削除(オーナー作業)
+
+古い面接の記録が溜まり続けないよう、保存期間(既定 180 日)を過ぎたセッションを毎日自動で削除する([ADR-0012](adr/0012-personal-data-retention-and-snapshot.md) の C2)。
+
+1. Vercel の **Production** に `CRON_SECRET` を追加する(`openssl rand -base64 32`)。必要なら `RETENTION_DAYS` も(省略時 180)。
+2. 再デプロイする。`vercel.json` の `crons`(毎日 18:00 UTC = 03:00 JST)が `GET /api/internal/cleanup` を呼ぶ。Cron は **Production にだけ**実行され、Preview では動かない。
+3. Vercel の Project > Settings > Cron Jobs で登録を確認し、「Run」で手動実行できる。ログに `expired sessions deleted`(件数のみ。ID や本文は出さない)が出る。
+4. 削除対象は、開始から保存日数を過ぎた**セッションごと**(文字起こし・評価・プロフィールのスナップショット・録音メタデータ)。プロフィール本体と自作スキルは対象外(手動削除)。R2 の録音オブジェクトは未実装のため残る(録音を採用する場合、`expires_at` と R2 のライフサイクルルールを同じ日数に揃える。§5)。
+
+**Neon のバックアップ・PITR に削除済みデータが残る期間**: Neon の履歴ウィンドウ(復元できる期間)の間は、削除したデータも履歴に残る。Free プラン 6 時間(固定)、Launch は既定 1 日(最大 7 日)、Scale は既定 1 日(最大 30 日)([Neon: History window](https://neon.com/docs/introduction/restore-window)。2026-12-06 確認)。つまり削除は履歴ウィンドウの分だけ遅れて完全になる(Free なら最大 6 時間)。保存期間(180 日)に比べて十分短いため追加の対応はしない。全データ削除(S-8)も同様。
+
 ## 4. CI/CD
 
 * **CI**(`.github/workflows/ci.yml`): `pull_request` のみで実行(main への push では実行しない)。Postgres 17 の service container で DB テストも実行する。サードパーティ actions はコミット SHA で固定している(更新は Dependabot がまとめて PR にする。`.github/dependabot.yml`)。ワークフローの権限は `contents: read` のみ。長期キーはリポジトリに置かない(Vercel の環境変数に置く)。

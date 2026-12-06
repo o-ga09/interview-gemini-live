@@ -253,3 +253,57 @@ func TestListSessionUsage(t *testing.T) {
 		t.Errorf("out of range: %+v", got)
 	}
 }
+
+func TestDeleteSessionsBefore(t *testing.T) {
+	ctx, s := setup(t)
+	sk, _ := s.CreateSkillVersion(ctx, "hr", "standard", "人事", "b")
+	pr, _ := s.CreateProfile(ctx, store.Profile{SelfPR: "pr"})
+	old, _ := s.CreateSession(ctx, sk.ID, &pr.ID, json.RawMessage(`{"selfPr":"pr"}`), "m")
+	if _, err := s.AppendTurn(ctx, old.ID, 0, "candidate", "発話"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateEvaluation(ctx, store.Evaluation{SessionID: old.ID, Summary: "良い", Method: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRecording(ctx, old.ID, "rec/old.webm", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// 基準時刻(recent の開始)より前の old だけが対象。基準と同時刻以降に開始したセッションは残る。
+	recent, _ := s.CreateSession(ctx, sk.ID, nil, nil, "m")
+	cutoff := recent.StartedAt
+	if _, err := s.CreateRecording(ctx, recent.ID, "rec/recent.webm", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("基準より前のセッションを、本文・評価・スナップショットごと削除する", func(t *testing.T) {
+		n, keys, err := s.DeleteSessionsBefore(ctx, cutoff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 || len(keys) != 1 || keys[0] != "rec/old.webm" {
+			t.Fatalf("n = %d, keys = %v", n, keys)
+		}
+		if _, err := s.GetSession(ctx, old.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("old session: %v", err)
+		}
+		if turns, _ := s.ListTurns(ctx, old.ID); len(turns) != 0 {
+			t.Errorf("turns: %v", turns)
+		}
+		if _, err := s.LatestEvaluation(ctx, old.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("evaluation: %v", err)
+		}
+		if _, err := s.GetSession(ctx, recent.ID); err != nil {
+			t.Errorf("recent session should remain: %v", err)
+		}
+		// プロフィール本体はセッションの保存期間では消えない(手動削除のみ)。
+		if _, err := s.GetProfile(ctx, pr.ID); err != nil {
+			t.Errorf("profile should remain: %v", err)
+		}
+	})
+	t.Run("対象が無くても成功する", func(t *testing.T) {
+		n, keys, err := s.DeleteSessionsBefore(ctx, cutoff)
+		if err != nil || n != 0 || len(keys) != 0 {
+			t.Errorf("n = %d, keys = %v, err = %v", n, keys, err)
+		}
+	})
+}
