@@ -18,14 +18,18 @@ import (
 // Gemini は Vertex AI を OIDC(Workload Identity Federation)で呼ぶ。API キーは使わない。
 // WIF の設定(GCP_PROJECT_NUMBER など)は gcpauth.ConfigFromEnv が読む。
 const (
-	envGCPProjectID = "GCP_PROJECT_ID"
-	envGCPLocation  = "GCP_LOCATION"
-	envLiveModel    = "GEMINI_LIVE_MODEL"
-	envEvalModel    = "GEMINI_EVAL_MODEL"
-	envTicketSecret = "LIVE_TICKET_SECRET"
+	envGCPProjectID    = "GCP_PROJECT_ID"
+	envGCPLocation     = "GCP_LOCATION"
+	envGCPLiveLocation = "GCP_LIVE_LOCATION"
+	envLiveModel       = "GEMINI_LIVE_MODEL"
+	envEvalModel       = "GEMINI_EVAL_MODEL"
+	envTicketSecret    = "LIVE_TICKET_SECRET"
 
-	defaultLiveModel = "gemini-4-live"
-	defaultEvalModel = "gemini-4-neon"
+	// defaultLiveModel は Vertex AI の Gemini Live API の推奨モデル(GA)。2026-12-06 に Vertex の公式ドキュメントで確認。
+	defaultLiveModel = "gemini-3.8-live"
+	// defaultLiveLocation は defaultLiveModel が使えるロケーション。同モデルは us / eu / us-central1 / asia-south1 で、"global" は対象外。
+	defaultLiveLocation = "us-central1"
+	defaultEvalModel    = "gemini-4-neon"
 )
 
 // Serve は環境変数から組み立てた Server で、ハンドラ h(例: (*api.Server).CreateSession)に 1 リクエストを処理させる。
@@ -67,7 +71,11 @@ func defaultServer(ctx context.Context) (*Server, error) {
 		return nil, err
 	}
 	// 認証情報が未設定でもサーバーは起動する。Gemini を使う API(セッション作成・評価生成)だけが失敗する。
-	vertex := gemini.VertexConfig{ProjectID: os.Getenv(envGCPProjectID), Location: envOr(envGCPLocation, "global")}
+	vertex := gemini.VertexConfig{
+		ProjectID:    os.Getenv(envGCPProjectID),
+		Location:     envOr(envGCPLocation, "global"),
+		LiveLocation: envOr(envGCPLiveLocation, defaultLiveLocation),
+	}
 	client := gemini.NewVertex(vertex, gcpauth.New(gcpauth.ConfigFromEnv(), nil), "", nil)
 	s := NewServer(store.New(g), client, liveticket.NewSigner(os.Getenv(envTicketSecret)), cfg, logging.FromEnv())
 	// 標準スキルを DB に反映する(失敗したら次のリクエストで再試行)。

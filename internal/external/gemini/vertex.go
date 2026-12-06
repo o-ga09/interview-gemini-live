@@ -25,6 +25,9 @@ type VertexConfig struct {
 	ProjectID string
 	// Location は Vertex AI のロケーション(例: us-central1)。"global" はグローバルエンドポイントを使う。
 	Location string
+	// LiveLocation は Live API(PrepareLive)だけが使うロケーション。空なら Location。
+	// Live 用のモデルは "global" に無いことがあり(例: gemini-3.8-live は us / eu / us-central1 など)、評価生成のロケーションと分けて指定できる。
+	LiveLocation string
 }
 
 // Vertex は Vertex AI の Gemini を呼ぶ Client。認証は OIDC から得たアクセストークンで行い、API キーは使わない。
@@ -32,7 +35,9 @@ type Vertex struct {
 	cfg     VertexConfig
 	tokens  TokenSource
 	baseURL string
-	hc      *http.Client
+	// baseURLFixed は baseURL を明示的に指定した(テストなど)。Live のロケーション別エンドポイントへ切り替えない。
+	baseURLFixed bool
+	hc           *http.Client
 	// retryDelays は一時的な失敗(429 / 5xx / 通信失敗 / 壊れた出力)での再試行の待ち時間。評価生成だけが使う。
 	retryDelays []time.Duration
 }
@@ -53,13 +58,14 @@ func (c *Vertex) WithRetryDelays(d ...time.Duration) *Vertex {
 // NewVertex は Client を作る。baseURL が空なら Location に応じた公式エンドポイント、
 // hc が nil ならタイムアウト付きの既定クライアント。ProjectID や認証の不足は呼び出し時に ErrUpstream を返す。
 func NewVertex(cfg VertexConfig, tokens TokenSource, baseURL string, hc *http.Client) *Vertex {
-	if baseURL == "" {
+	fixed := baseURL != ""
+	if !fixed {
 		baseURL = VertexBaseURL(cfg.Location)
 	}
 	if hc == nil {
 		hc = &http.Client{Timeout: 60 * time.Second}
 	}
-	return &Vertex{cfg: cfg, tokens: tokens, baseURL: strings.TrimRight(baseURL, "/"), hc: hc, retryDelays: defaultRetryDelays}
+	return &Vertex{cfg: cfg, tokens: tokens, baseURL: strings.TrimRight(baseURL, "/"), baseURLFixed: fixed, hc: hc, retryDelays: defaultRetryDelays}
 }
 
 // VertexBaseURL は Location に対応する Vertex AI(REST)のエンドポイント。
@@ -81,7 +87,11 @@ func (c *Vertex) PrepareLive(ctx context.Context, in LiveInput) (LiveConnection,
 	if err != nil {
 		return LiveConnection{}, fmt.Errorf("%w: %w", ErrUpstream, err)
 	}
+	location := c.liveLocation()
 	wsBase := c.baseURL
+	if !c.baseURLFixed {
+		wsBase = VertexBaseURL(location)
+	}
 	switch {
 	case strings.HasPrefix(wsBase, "https://"):
 		wsBase = "wss://" + strings.TrimPrefix(wsBase, "https://")
@@ -92,7 +102,7 @@ func (c *Vertex) PrepareLive(ctx context.Context, in LiveInput) (LiveConnection,
 		URL:         wsBase + liveWSPath,
 		AccessToken: token,
 		Setup: map[string]any{"setup": map[string]any{
-			"model":             c.modelResource(in.Model),
+			"model":             c.modelResource(in.Model, location),
 			"generationConfig":  map[string]any{"responseModalities": []string{"AUDIO"}},
 			"systemInstruction": textContent(in.SystemInstruction),
 			// 入出力の文字起こしを受け取り、画面表示と文字起こし保存に使う。
@@ -105,10 +115,18 @@ func (c *Vertex) PrepareLive(ctx context.Context, in LiveInput) (LiveConnection,
 	}, nil
 }
 
+// liveLocation は Live API のロケーション(LiveLocation が空なら Location)。
+func (c *Vertex) liveLocation() string {
+	if c.cfg.LiveLocation != "" {
+		return c.cfg.LiveLocation
+	}
+	return c.cfg.Location
+}
+
 // modelResource は Live API の setup.model に渡すリソース名。
-func (c *Vertex) modelResource(model string) string {
+func (c *Vertex) modelResource(model, location string) string {
 	return fmt.Sprintf("projects/%s/locations/%s/publishers/google/models/%s",
-		c.cfg.ProjectID, locationOrGlobal(c.cfg.Location), strings.TrimPrefix(model, "models/"))
+		c.cfg.ProjectID, locationOrGlobal(location), strings.TrimPrefix(model, "models/"))
 }
 
 // Evaluate は評価を生成する。一時的な失敗(429 / 5xx / 通信失敗 / 壊れた出力)は待ち時間を置いて再試行する。

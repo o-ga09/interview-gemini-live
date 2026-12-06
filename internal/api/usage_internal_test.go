@@ -115,3 +115,21 @@ func TestConfigFromEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultModels_AreVertexIDs(t *testing.T) {
+	// 既定の Live モデルは Vertex AI の公式ドキュメント(2026-12-06)に載る ID で、使えるロケーションを伴う。
+	// 存在しない ID(例: gemini-4-live)は Vertex が「モデルが見つからない」と 1008 で閉じる。
+	if defaultLiveModel != "gemini-3.8-live" || defaultLiveLocation != "us-central1" {
+		t.Errorf("live default: %q @ %q", defaultLiveModel, defaultLiveLocation)
+	}
+	t.Run("環境変数で上書きできる", func(t *testing.T) {
+		for _, k := range []string{envSessionMaxMinutes, envMonthlyLimitMinutes, envMonthlyAlertRatio} {
+			t.Setenv(k, "")
+		}
+		t.Setenv(envLiveModel, "gemini-live-2.5-flash-native-audio")
+		cfg, err := ConfigFromEnv()
+		if err != nil || cfg.LiveModel != "gemini-live-2.5-flash-native-audio" {
+			t.Errorf("%+v %v", cfg, err)
+		}
+	})
+}

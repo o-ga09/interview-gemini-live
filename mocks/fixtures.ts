@@ -45,7 +45,7 @@ export const PROFILE = {
 export const SESSION_COMPLETED = {
   id: "c1d2e3f4-0000-4000-8000-000000000001",
   skillId: SKILL_STANDARD_HR.id,
-  model: "gemini-4-live",
+  model: "gemini-3.8-live",
   status: "completed",
   startedAt: "2026-12-04T10:00:00Z",
   endedAt: "2026-12-04T10:15:00Z",

@@ -85,7 +85,7 @@ export const DEMO_SKILLS: Skill[] = [
 const session = (n: number, skillIdx: number, start: string, end: string): Session => ({
   id: `c1d2e3f4-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`,
   skillId: DEMO_SKILLS[skillIdx].id,
-  model: "gemini-4-live",
+  model: "gemini-3.8-live",
   status: "completed",
   startedAt: start,
   endedAt: end,

@@ -39,6 +39,23 @@ Chosen option: "B. 音声対話は Live API 対応モデル、`gemini-4-neon` �
 | `gemini-4-live` | Live API 用のリアルタイム音声モデル。音声入力 $3.00/1M tokens(または $0.005/分)、音声出力 $12.00/1M tokens(または $0.018/分)、テキスト入力 $0.75 / 出力 $4.50。Free tier あり(ただし製品改善に利用される)、Paid tier は利用されない |
 | Live API の比較表 | Gemini 4 Live / 3.8 Live / 3.8 Live Extended Thinking / 3.1 Flash Live Preview / 2.5 Flash Live Preview。`gemini-4-neon` は含まれない |
 
+### Vertex AI での確認(2026-12-06。上記の表は AI Studio(ai.google.dev)の情報)
+
+本番で Live 接続が上流の close code 1008(`Publisher model projects/…/locations/global/publishers/google/models/gemini-4-live was not found`)で閉じた。`gemini-4-live` は AI Studio の Live API 比較表の ID であり、**Vertex AI には存在しない**。
+
+出典: <https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api>、<https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-live>、同 `/models/gemini/4-neon`、<https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api/start-manage-session>
+
+| モデル | Vertex AI での確認結果 |
+|---|---|
+| `gemini-3.8-live` | Live API 対応・GA・**推奨**。ロケーションは Multi-region `us` / `eu`、`us-central1`、`asia-south1`。**`global` は対象外** |
+| `gemini-live-2.5-flash-native-audio` | Live API 対応・GA。推奨 |
+| `gemini-4-neon` | GenerateContent API 対応・**Gemini Live API は Not supported**。リージョンは `global` / `us` / `eu`(評価生成に使える) |
+| `gemini-4-live` | Vertex のモデル一覧・Live API の対応モデルに無い(`models/gemini/4-live` は 404) |
+
+WebSocket のエンドポイントは `wss://{LOCATION}-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`、`setup.model` は `projects/{PROJECT}/locations/{LOCATION}/publishers/google/models/{MODEL_ID}`(実装と一致)。
+
+**変更**: Live の既定を `gemini-3.8-live`(`GEMINI_LIVE_MODEL`)、Live のロケーションを `us-central1`(`GCP_LIVE_LOCATION`)にした。評価生成は `gemini-4-neon` @ `GCP_LOCATION`(既定 global)のまま。
+
 ### 評価生成(#12)
 
 * `gemini-4-neon` を終了後のテキスト生成に使い、`responseJsonSchema` で構造化出力にする([ADR-0016](0016-evaluation-after-session.md))。`GEMINI_EVAL_MODEL` で変更できる。Vertex AI の同名モデルでの JSON Schema の受理・評価の質は確認済み(オーナー)。

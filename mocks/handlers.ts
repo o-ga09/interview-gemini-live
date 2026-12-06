@@ -112,7 +112,7 @@ export const handlers = [
     const session = {
       id,
       skillId: skill.id,
-      model: "gemini-4-live",
+      model: "gemini-3.8-live",
       status: "active",
       startedAt: now(),
       endedAt: null,
