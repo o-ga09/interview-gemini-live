@@ -145,6 +145,36 @@ Vercel 上の Go Route Handler はリクエストヘッダー `x-vercel-oidc-tok
 
 **Neon のバックアップ・PITR に削除済みデータが残る期間**: Neon の履歴ウィンドウ(復元できる期間)の間は、削除したデータも履歴に残る。Free プラン 6 時間(固定)、Launch は既定 1 日(最大 7 日)、Scale は既定 1 日(最大 30 日)([Neon: History window](https://neon.com/docs/introduction/restore-window)。2026-12-06 確認)。つまり削除は履歴ウィンドウの分だけ遅れて完全になる(Free なら最大 6 時間)。保存期間(180 日)に比べて十分短いため追加の対応はしない。全データ削除(S-8)も同様。
 
+### 3.8 個人情報列の暗号化(オーナー作業。任意)
+
+DB が漏えいしても本文が読まれないよう、プロフィール(`profiles.*`)・文字起こし本文(`transcript_turns.text`)・プロフィールのスナップショット(`sessions.profile_snapshot`)をアプリ側で暗号化する([ADR-0012](adr/0012-personal-data-retention-and-snapshot.md) の A2)。鍵を設定したときだけ有効で、未設定なら従来どおり平文。スキーマの変更はない。暗号化した列は検索・集計できない(現状、本文検索の機能は無い)。
+
+**有効にする手順**
+
+1. 鍵を作る: `openssl rand -base64 32`
+2. **鍵をバックアップする(先にやる)**: パスワードマネージャーなど、Vercel とは別の場所に保存する。**鍵を失うと暗号化したデータは復元できない**(復元できないときは、S-8 の「すべてのデータを削除」でやり直す。削除は鍵が無くても動く)。
+3. Vercel の Production と Preview に `DATA_ENCRYPTION_KEY` を設定して再デプロイする。以後の新しい書き込みが暗号化される。既存の平文データは、そのまま読める(接頭辞の無い値は平文として扱う)。
+4. 既存データを暗号化する(1 回): ローカルで `vercel env pull` した上で、本番の接続先と鍵を指定して実行する。
+
+   ```bash
+   DATABASE_URL_UNPOOLED=<本番の direct 接続> DATA_ENCRYPTION_KEY=<鍵> go run ./cmd/reencrypt
+   # re-encrypted: profiles=1 sessions=12 transcript_turns=180
+   ```
+
+   - **手順 3 の再デプロイが完了してから**実行する(古いデプロイは暗号文を読めないため)。
+   - 1 トランザクションで行うので、失敗しても一部だけ書き換わらない。既に暗号化済みの行は触らないので、何度実行してもよい。
+   - 実行前に Neon のブランチ(またはバックアップ)を作っておくと安全。
+5. 確認: 履歴・プロフィールが従来どおり表示される。DB の直接参照(Neon の SQL エディタ)では `self_pr` などが `enc:v1:…` になっている。
+
+**鍵を更新する手順**
+
+1. 新しい鍵を作って**バックアップ**する。
+2. Vercel で、新しい鍵を `DATA_ENCRYPTION_KEY`、これまでの鍵を `DATA_ENCRYPTION_KEY_PREVIOUS` に設定して再デプロイする(旧鍵のデータも読める)。
+3. 手順 4 と同じ `cmd/reencrypt` を、新しい鍵と `DATA_ENCRYPTION_KEY_PREVIOUS=<旧鍵>` で実行する。
+4. 完了後に `DATA_ENCRYPTION_KEY_PREVIOUS` を外す。旧鍵は、Neon の履歴ウィンドウ(§3.7)が過ぎるまで念のため保管する。
+
+**注意**: Neon の履歴ウィンドウ(§3.7)の間は、暗号化前の平文が履歴に残る。鍵の値はログ・エラーに出さない(不正な値は変数名だけを示して起動に失敗する)。
+
 ## 4. CI/CD
 
 * **CI**(`.github/workflows/ci.yml`): `pull_request` のみで実行(main への push では実行しない)。Postgres 17 の service container で DB テストも実行する。サードパーティ actions はコミット SHA で固定している(更新は Dependabot がまとめて PR にする。`.github/dependabot.yml`)。ワークフローの権限は `contents: read` のみ。長期キーはリポジトリに置かない(Vercel の環境変数に置く)。

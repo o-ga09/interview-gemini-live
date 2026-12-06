@@ -12,9 +12,25 @@ import (
 )
 
 // Store は全リポジトリへの入口。db は *gorm.DB(トランザクション内なら tx)。
-type Store struct{ db *gorm.DB }
+type Store struct {
+	db *gorm.DB
+	// cipher は個人情報列の暗号化(crypt.go)。nil なら暗号化しない。
+	cipher *Cipher
+}
 
-func New(db *gorm.DB) *Store { return &Store{db: db} }
+// Option は Store の任意の設定。
+type Option func(*Store)
+
+// WithCipher は個人情報列(プロフィール・文字起こし本文・スナップショット)を暗号化する。
+func WithCipher(c *Cipher) Option { return func(s *Store) { s.cipher = c } }
+
+func New(db *gorm.DB, opts ...Option) *Store {
+	s := &Store{db: db}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
 
 var (
 	ErrNotFound = errors.New("not found")
@@ -77,19 +93,31 @@ func (s *Store) CreateProfile(ctx context.Context, p Profile) (Profile, error) {
 		WorkHistory: orDefault(p.WorkHistory, "[]"), Skills: orDefault(p.Skills, "[]"),
 		Education: orDefault(p.Education, "[]"), Target: orDefault(p.Target, "{}"), SelfPR: p.SelfPR,
 	}
+	sealed, err := s.sealProfile(row)
+	if err != nil {
+		return Profile{}, err
+	}
+	row = sealed
 	if err := s.q(ctx).Create(&row).Error; err != nil {
 		return Profile{}, mapErr(err)
 	}
-	return row, nil
+	return s.openProfile(row)
 }
 
 func (s *Store) GetProfile(ctx context.Context, id string) (Profile, error) {
 	var p Profile
 	err := s.q(ctx).Take(&p, "id = ?", id).Error
-	return p, mapErr(err)
+	if err != nil {
+		return p, mapErr(err)
+	}
+	return s.openProfile(p)
 }
 
 func (s *Store) UpdateProfile(ctx context.Context, p Profile) (Profile, error) {
+	p, err := s.sealProfile(p)
+	if err != nil {
+		return Profile{}, err
+	}
 	var out []Profile
 	res := s.q(ctx).Raw(
 		`UPDATE profiles SET work_history=?, skills=?, education=?, target=?, self_pr=?, updated_at=now()
@@ -102,7 +130,7 @@ func (s *Store) UpdateProfile(ctx context.Context, p Profile) (Profile, error) {
 	if len(out) == 0 {
 		return Profile{}, ErrNotFound
 	}
-	return out[0], nil
+	return s.openProfile(out[0])
 }
 
 // DeleteProfile はプロフィールを削除する。sessions.profile_id は NULL になる(スナップショットは残る)。
@@ -180,18 +208,25 @@ func (Session) TableName() string { return "sessions" }
 func (s *Store) CreateSession(ctx context.Context, skillID string, profileID *string, snapshot json.RawMessage, model string) (Session, error) {
 	row := Session{SkillID: skillID, ProfileID: profileID, Model: model}
 	if len(snapshot) > 0 {
-		row.ProfileSnapshot = snapshot
+		sealed, err := s.sealSnapshot(snapshot)
+		if err != nil {
+			return Session{}, err
+		}
+		row.ProfileSnapshot = sealed
 	}
 	if err := s.q(ctx).Create(&row).Error; err != nil {
 		return Session{}, mapErr(err)
 	}
-	return row, nil
+	return s.openSession(row)
 }
 
 func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 	var x Session
 	err := s.q(ctx).Take(&x, "id = ?", id).Error
-	return x, mapErr(err)
+	if err != nil {
+		return x, mapErr(err)
+	}
+	return s.openSession(x)
 }
 
 // FinishSession は active のセッションを completed / aborted にする。
@@ -206,13 +241,16 @@ func (s *Store) FinishSession(ctx context.Context, id, status string) (Session, 
 	if len(out) == 0 {
 		return Session{}, ErrNotFound
 	}
-	return out[0], nil
+	return s.openSession(out[0])
 }
 
 func (s *Store) ListSessions(ctx context.Context, limit int) ([]Session, error) {
 	var out []Session
 	err := s.q(ctx).Order("started_at DESC").Limit(limit).Find(&out).Error
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return s.openSessions(out)
 }
 
 // DeleteSession はセッションと、紐づく文字起こし・評価・録音メタデータを削除する(CASCADE)。
@@ -236,17 +274,29 @@ func (TranscriptTurn) TableName() string { return "transcript_turns" }
 
 // AppendTurn は発話を追加する。同じ (session, seq) の重複は ErrConflict。
 func (s *Store) AppendTurn(ctx context.Context, sessionID string, seq int, speaker, text string) (TranscriptTurn, error) {
-	row := TranscriptTurn{SessionID: sessionID, Seq: seq, Speaker: speaker, Text: text}
+	sealedText, err := s.cipher.seal(text, aadTurnsText)
+	if err != nil {
+		return TranscriptTurn{}, err
+	}
+	row := TranscriptTurn{SessionID: sessionID, Seq: seq, Speaker: speaker, Text: sealedText}
 	if err := s.q(ctx).Create(&row).Error; err != nil {
 		return TranscriptTurn{}, mapErr(err)
 	}
-	return row, nil
+	return s.openTurn(row)
 }
 
 func (s *Store) ListTurns(ctx context.Context, sessionID string) ([]TranscriptTurn, error) {
 	var out []TranscriptTurn
 	err := s.q(ctx).Where("session_id = ?", sessionID).Order("seq").Find(&out).Error
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i], err = s.openTurn(out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // ---- Evaluation ----

@@ -46,6 +46,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 - **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)の GCP プロジェクトの Vertex AI を使う運用を提案している(ADR-0015、オーナー確認前)。Gemini の認証は API キーではなく OIDC(Workload Identity Federation。[deploy.md §3.4](deploy.md)、[wif-setup.md](wif-setup.md))。
 - **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](requirements/03-specification.md))。
 - **保存期間と自動削除**: セッション(文字起こし・評価・スナップショット)は既定 180 日(`RETENTION_DAYS`)で、Vercel Cron が毎日 `GET /api/internal/cleanup`(`CRON_SECRET` で認証)を呼んで削除する。Production のみ実行。設定手順は [deploy.md §3.7](deploy.md)、方針は [ADR-0012](adr/0012-personal-data-retention-and-snapshot.md)。
+- **個人情報列の暗号化(任意)**: `DATA_ENCRYPTION_KEY` を設定すると、プロフィール・文字起こし本文・スナップショットを AES-256-GCM で暗号化して保存する(`internal/store/crypt.go`。未設定なら平文)。既存データの移行・鍵の更新は `go run ./cmd/reencrypt`(手順・鍵のバックアップは [deploy.md §3.8](deploy.md)、方針は ADR-0012)。
 
 ### 手元での確認(Vertex AI の認証が必要な部分)
 
