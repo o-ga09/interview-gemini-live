@@ -61,10 +61,22 @@ func fromStore(err error, notFound, conflict string) error {
 	return err
 }
 
-// fromGemini は Gemini 呼び出しの失敗を 502 にする。
+// causedError は利用者に返す apiError に、ログ用の原因を添える。原因は応答には出さない。
+type causedError struct {
+	api   *apiError
+	cause error
+}
+
+func (e *causedError) Error() string { return e.api.Error() + ": " + e.cause.Error() }
+
+// Unwrap で *apiError(応答用)と原因の両方を errors.Is / As から辿れるようにする。
+func (e *causedError) Unwrap() []error { return []error{e.api, e.cause} }
+
+// fromGemini は Gemini 呼び出しの失敗を 502 にする。原因(認証・STS・IAM の段階とステータスなど。
+// トークンや応答本文は含まない)はログに出すため保持する。
 func fromGemini(err error, msg string) error {
 	if errors.Is(err, gemini.ErrUpstream) {
-		return &apiError{http.StatusBadGateway, codeUpstream, msg}
+		return &causedError{api: &apiError{http.StatusBadGateway, codeUpstream, msg}, cause: err}
 	}
 	return err
 }

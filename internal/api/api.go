@@ -118,6 +118,12 @@ func (s *Server) handleError(c *echo.Context, err error) {
 		s.log.Error("internal error", "method", c.Request().Method, "path", c.Request().URL.Path, "err", err)
 		ae = errInternal()
 	}
+	// 502 などで原因を保持している場合は、応答には出さずログにだけ残す(原因は秘匿情報を含まない)。
+	var ce *causedError
+	if errors.As(err, &ce) {
+		s.log.Error("upstream error", "method", c.Request().Method, "path", c.Request().URL.Path,
+			"status", ae.status, "err", ce.cause)
+	}
 	_ = c.JSON(ae.status, errorBody{Code: ae.code, Message: ae.message})
 }
 

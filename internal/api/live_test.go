@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,4 +151,27 @@ func TestLiveSetup_Errors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLiveSetup_LogsUpstreamCause(t *testing.T) {
+	var logs bytes.Buffer
+	e := setupWith(t, nil, &logs)
+	e.prepareLiveMock()
+	e.do(t, "PUT", "/api/profile", profileBody)
+	proxyToken, _ := e.ticket.ProxyToken()
+	_, b := e.do(t, "POST", "/api/sessions", map[string]any{"skillId": e.standard.ID})
+	e.gemini.PrepareLiveFunc = func(context.Context, gemini.LiveInput) (gemini.LiveConnection, error) {
+		return gemini.LiveConnection{}, errors.Join(gemini.ErrUpstream, errors.New("gcp auth error: sts status 400"))
+	}
+
+	t.Run("502 の原因がログに出て応答には出ない", func(t *testing.T) {
+		status, out, _ := e.liveSetup(t, proxyToken, map[string]any{"ticket": b["token"]})
+		wantError(t, status, out, 502, "upstream_error")
+		if !strings.Contains(logs.String(), "sts status 400") {
+			t.Errorf("cause not logged: %s", logs.String())
+		}
+		if msg, _ := out["message"].(string); strings.Contains(msg, "sts") {
+			t.Errorf("detail leaked: %v", out)
+		}
+	})
 }
