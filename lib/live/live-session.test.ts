@@ -208,6 +208,26 @@ describe("エラー", () => {
     expect(t.audio.closed).toBe(true);
   });
 
+  it("開始失敗のとき、原因の手がかり(切断コード)を画面のメッセージとログに残す", async () => {
+    const logs: { message: string; fields: Record<string, unknown> }[] = [];
+    const audio = new FakeAudio();
+    const session = new LiveSession(
+      { ticket: "invalid", endpoint: server.url, onTranscript: () => {} },
+      {
+        audio,
+        createSocket: (url) => new WebSocket(url),
+        log: (message, fields) => logs.push({ message, fields }),
+      },
+    );
+    const err = await session.start().catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: "connect-failed" });
+    expect(logs[0]?.message).toBe("live socket lost");
+    expect(logs[0]?.fields).toMatchObject({ firstConnect: true });
+    if (logs[0]?.fields.code !== undefined) {
+      expect((err as LiveError).message).toContain(`切断コード ${logs[0].fields.code}`);
+    }
+  });
+
   it("マイクを使えない場合は、接続せずに LiveError で失敗する", async () => {
     const t = setup("ticket-ok");
     t.audio.denyWith = new LiveError("mic-denied");

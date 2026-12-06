@@ -143,3 +143,82 @@ describe("relay", () => {
     expect(client.sent).toEqual([]);
   });
 });
+
+describe("relay の診断ログ", () => {
+  function setupWithLog() {
+    const logs: { event: string; fields: Record<string, unknown> }[] = [];
+    const client = new FakeSocket();
+    const upstream = new FakeSocket();
+    client.readyState = 1;
+    relay({
+      client: client as unknown as SocketLike,
+      upstream: upstream as unknown as SocketLike,
+      setupMessage: '{"setup":{"model":"m","systemInstruction":"SECRET-INSTRUCTION"}}',
+      log: (event, fields) => logs.push({ event, fields: fields ?? {} }),
+    });
+    return { client, upstream, logs };
+  }
+
+  it("上流が setup 完了前に閉じたら、コード・理由・段階をログに出し、クライアントには理由を伝えない", () => {
+    const { client, upstream, logs } = setupWithLog();
+    upstream.open();
+    upstream.emit(
+      "close",
+      1008,
+      Buffer.from("Publisher Model `m` not found. https://x.example/?token=abc"),
+    );
+
+    const close = logs.find((l) => l.event === "live upstream close");
+    expect(close?.fields).toMatchObject({
+      code: 1008,
+      upstream_open: true,
+      setup_complete: false,
+      upstream_frames: 0,
+      closed_by_peer: true,
+    });
+    expect(close?.fields.reason).toContain("not found");
+    expect(client.closedWith).toEqual([1008]);
+  });
+
+  it("setupComplete を受けたあとの切断は setup_complete: true", () => {
+    const { upstream, logs } = setupWithLog();
+    upstream.open();
+    upstream.receive('{"setupComplete":{}}');
+    upstream.emit("close", 1011, Buffer.from(""));
+    expect(logs.find((l) => l.event === "live upstream close")?.fields).toMatchObject({
+      setup_complete: true,
+      upstream_frames: 1,
+    });
+  });
+
+  it("上流のエラーはコードとメッセージだけを出す", () => {
+    const { upstream, logs } = setupWithLog();
+    upstream.emit(
+      "error",
+      Object.assign(new Error("Unexpected server response: 403"), { code: "ERR_X" }),
+    );
+    expect(logs.find((l) => l.event === "live upstream error")?.fields).toMatchObject({
+      error: "Unexpected server response: 403",
+      error_code: "ERR_X",
+      upstream_open: false,
+    });
+  });
+
+  it("ログに URL・トークン・setup(システムインストラクション)・チケットを出さない", () => {
+    const { client, upstream, logs } = setupWithLog();
+    upstream.open();
+    upstream.emit(
+      "error",
+      new Error(
+        "connect failed wss://us-aiplatform.googleapis.com/ws Bearer ya29.abcdef eyJhbGciOi.eyJzdWIi.sig v1.sess.123.mac",
+      ),
+    );
+    client.emit("close", 1001, Buffer.from("x".repeat(1000)));
+    const text = JSON.stringify(logs);
+    for (const s of ["googleapis.com", "ya29", "eyJhbGciOi", "v1.sess", "SECRET-INSTRUCTION"]) {
+      expect(text).not.toContain(s);
+    }
+    const reason = logs.find((l) => l.event === "live client close")?.fields.reason as string;
+    expect(reason.length).toBeLessThanOrEqual(201);
+  });
+});

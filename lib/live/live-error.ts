@@ -21,8 +21,10 @@ export class LiveError extends Error {
     readonly kind: LiveErrorKind,
     /** 再試行で会話を続けられる(再開ハンドルがある) */
     readonly retryable = false,
+    /** 原因の手がかり(切断コードなど)。画面のメッセージの末尾に添える。個人情報・トークンは含めない。 */
+    readonly detail?: string,
   ) {
-    super(messages[kind]);
+    super(detail ? `${messages[kind]}(${detail})` : messages[kind]);
     this.name = "LiveError";
   }
 }

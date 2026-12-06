@@ -1,3 +1,4 @@
+import { consoleLiveLog, safeText } from "@/lib/live/diagnostics";
 import { upgradeWebSocket } from "@vercel/functions";
 import WebSocket from "ws";
 import {
@@ -41,8 +42,12 @@ function errorResponse(status: keyof typeof ERRORS): Response {
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  const log = consoleLiveLog(request.headers.get("x-vercel-id"));
   const params = parseConnectParams(url);
-  if (!params) return errorResponse(400);
+  if (!params) {
+    log("live connect rejected", { status: 400 });
+    return errorResponse(400);
+  }
 
   let live;
   try {
@@ -53,17 +58,20 @@ export async function GET(request: Request): Promise<Response> {
       bypassSecret: process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
     });
   } catch (err) {
-    return errorResponse(err instanceof LiveSetupError ? err.status : 502);
+    const status = err instanceof LiveSetupError ? err.status : 502;
+    log("live setup failed", { status, error: safeText(err) });
+    return errorResponse(status);
   }
 
   const setupMessage = JSON.stringify(withResumeHandle(live.setup, params.resumeHandle));
   return upgradeWebSocket(
     (client) => {
+      log("live client upgraded", { resume: params.resumeHandle !== null });
       const upstream = new WebSocket(live.url, {
         headers: { Authorization: `Bearer ${live.accessToken}` },
         maxPayload: MAX_PAYLOAD_BYTES * 8,
       });
-      relay({ client, upstream, setupMessage });
+      relay({ client, upstream, setupMessage, log });
     },
     { maxPayload: MAX_PAYLOAD_BYTES },
   );
