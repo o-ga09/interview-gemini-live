@@ -42,7 +42,7 @@ DB テストはテストごとに専用スキーマを作って後始末する�
 ## プライバシー・ログ・利用量
 
 - **ログ**: アプリログは構造化(JSON)で、`internal/logging` が個人情報・文字起こし本文・プロンプト・トークンなどを出さない(属性名の遮断 + メールアドレス・電話番号・API キー・認証情報入り URL の伏せ字)。1 リクエスト 1 行(メソッド・パス・ステータス・所要時間)のみ。レベルは `LOG_LEVEL`。
-- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` は既定は未設定(上限なし)。推奨値(30 分 / 300 分)の設定は [#43](https://github.com/o-ga09/interview-gemini-live/issues/43) で扱う。方針は [ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md)。
+- **利用量(NF-8)**: `GET /api/usage?month=YYYY-MM`(JST)でセッションごとの時間と月間合計を返す。1 セッションの最大時間 `SESSION_MAX_MINUTES`・月間上限 `MONTHLY_LIMIT_MINUTES` はは未設定なら上限なし。推奨値(30 分 / 300 分 / 警告比率 0.8)は Vercel に設定する([deploy.md §3.6](deploy.md))。S-8 の「今月の利用時間」に表示され、超過は警告のみ。方針は [ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md)。
 - **Paid tier**: 個人情報を送るため、請求先設定済み(Paid tier)の GCP プロジェクトの Vertex AI を使う運用を提案している(ADR-0015、オーナー確認前)。Gemini の認証は API キーではなく OIDC(Workload Identity Federation。[deploy.md §3.4](deploy.md)、[wif-setup.md](wif-setup.md))。
 - **全データ削除**: 設定・プライバシー(S-8)から実行できる。DB の行はすべて消えるが、R2 の録音オブジェクトと Neon のバックアップは対象外([仕様 §7](requirements/03-specification.md))。
 

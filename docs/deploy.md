@@ -31,6 +31,9 @@ Vercel(Next.js + Go Route Handlers)+ Neon(Postgres、Vercel Marketplace)+ Cloudf
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview で Deployment Protection を使う場合 | Preview | プロキシから同じデプロイの内部 API を呼ぶためのバイパス値(§3.4)。Protection Bypass for Automation を有効にすると Vercel が設定する |
 | `GEMINI_LIVE_MODEL` | 任意 | 同上 | Live API のモデル。省略時は `gemini-3.8-live`(Vertex AI の Gemini Live API の推奨モデル・GA。[ADR-0008](adr/0008-model-selection.md))。**Vertex AI のモデル ID を指定する**(AI Studio の `gemini-4-live` は Vertex に無い)。`gemini-live-2.5-flash-native-audio` なども指定できる。Vercel の環境変数だけで切り替えられる。存在しない ID だと接続直後に上流が 1008(Publisher model … not found)で閉じ、画面は「面接官に接続できませんでした」になる |
 | `GEMINI_EVAL_MODEL` | 任意 | 同上 | 評価生成のモデル(Vertex AI のモデル ID)。省略時は `gemini-4-neon` |
+| `SESSION_MAX_MINUTES` | 推奨 | Production / Preview | 1 セッションの最大時間(分)。Live の接続チケットの有効期間をこの値までに短くし、利用時間の集計の頭打ちにも使う。**推奨 `30`**。未設定なら 30 分(チケットの既定) |
+| `MONTHLY_LIMIT_MINUTES` | 推奨 | Production / Preview | 月間(JST)の利用時間の上限(分)。**推奨 `300`**(月 10 回 × 30 分。音声入出力で約 $0.023/分 → 上限まで使って約 $7/月)。超えても**拒否はしない**(警告のみ)。未設定なら上限なし |
+| `MONTHLY_ALERT_RATIO` | 任意 | 同上 | 警告を出す比率(0 より大きく 1 以下)。**既定 `0.8`**(300 分なら 240 分で警告) |
 | `DATABASE_URL` | 必須 | Production / Preview | Neon の **pooled** 接続(ホスト名に `-pooler`)。TLS 必須。Neon 連携が自動設定する |
 | `DATABASE_URL_UNPOOLED` | 必須(ビルド) | Production / Preview | Neon の **direct** 接続。ビルド時のマイグレーションが使う。Neon 連携が自動設定する |
 | `DATABASE_MAX_CONNS` | 任意 | - | 1 インスタンスあたりの接続プールサイズ(省略時 2) |
@@ -95,6 +98,26 @@ Vercel 上の Go Route Handler はリクエストヘッダー `x-vercel-oidc-tok
 | ブラウザで `https://<ドメイン>/` | `/login` に飛ぶ。許可メールの Google アカウントでログインできる。別アカウントは `AccessDenied` |
 | 設定画面(S-8) | 開ける。プロフィール・スキル一覧(標準スキルが出る)が読み込める |
 | 練習開始 | `POST /api/sessions` が 201(接続チケットを返す)。評価生成は Vertex AI を OIDC で呼ぶ(§3.4 の `GCP_*` と WIF が必要)。Go Route Handler での OIDC トークン受け取りと、Neon・Vertex AI の実接続は確認済み(オーナー) |
+| 利用時間(S-8 の「今月の利用時間」) | 今月の利用時間が「上限 300 分」とともに表示される。上限を超えても練習は止まらず、警告だけが出る |
+
+### 3.6 利用時間の上限(オーナー作業)
+
+[ADR-0015](adr/0015-gemini-paid-tier-and-usage-limits.md) の推奨値を Vercel に設定する(コードの変更は不要)。
+
+1. Vercel の Project Settings > Environment Variables で、**Production と Preview の両方**に次を追加する。
+
+   | 名前 | 値 |
+   |---|---|
+   | `SESSION_MAX_MINUTES` | `30` |
+   | `MONTHLY_LIMIT_MINUTES` | `300` |
+   | `MONTHLY_ALERT_RATIO` | `0.8`(省略時も 0.8) |
+
+2. 再デプロイする(環境変数はデプロイ時に取り込まれる。既存のデプロイには反映されない)。
+3. S-8(設定・プライバシー)の「今月の利用時間」に上限が出ることを確認する(`GET /api/usage` の `limits` でも確認できる)。
+4. 月間上限は**警告のみ**で、超えてもセッションは作れる(L1)。警告は S-8 と、セッション作成時の Vercel ログ(`monthly usage alert`)に出る。費用の最終防衛線は Google Cloud 側の請求アラートで、こちらもオーナーが設定する。
+
+値を変えるときも同じ手順で、再デプロイする。
+
 
 ## 4. CI/CD
 

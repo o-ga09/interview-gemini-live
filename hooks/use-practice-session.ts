@@ -173,6 +173,7 @@ export function usePracticeSession({
     async (id: string) => {
       // 新しいセッションが履歴に載るよう、履歴まわりのキャッシュを古いものとして扱う
       await client.invalidateQueries({ queryKey: queryKeys.sessions.all });
+      await client.invalidateQueries({ queryKey: queryKeys.usage.all });
       changePhase("done");
       onFinishedRef.current(id);
     },
